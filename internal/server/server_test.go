@@ -107,7 +107,7 @@ func (f *fakeCluster) SetWorkloadState(_ context.Context, token, namespace, name
 	if token == "viewer" {
 		return kube.ErrForbidden
 	}
-	if state != "Running" && state != "Suspended" {
+	if state != "Running" && state != "Suspended" && state != "Disk" {
 		return kube.ErrInvalidState
 	}
 	f.mu.Lock()

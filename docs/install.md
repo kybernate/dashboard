@@ -21,7 +21,7 @@ The dashboard is installed with its own Helm chart, published as an OCI artifact
 | Role | Can |
 | --- | --- |
 | `kybernate-viewer`, or the built-in `view` | see the GPU inventory, the reservations and the workloads |
-| `kybernate-editor`, or the built-in `edit` | also reserve GPUs for Kybernate and release them, and suspend and resume workloads |
+| `kybernate-editor`, or the built-in `edit` | also reserve GPUs for Kybernate and release them, and suspend, write to disk and resume workloads |
 
 ## 1. Install
 
@@ -91,7 +91,7 @@ For read-only access, bind `kybernate-viewer` instead. Any other token the API s
 | **Topology and matrix** | How the GPUs are connected: NVLink, PCIe switch, CPU host bridge or across CPU sockets. The matrix follows `nvidia-smi topo -m`. |
 | **GPU cards** | Model, VRAM, the pod holding the GPU or the Kybernate workload that leased it, and the switch to reserve it. A GPU held by a pod can be reserved as well; it joins the pool once the pod has ended. |
 | **Problems** | Above the topology, with a hint how to fix them: the node agent has not reported or its inventory is older than 3 minutes, the inventory failed, another device plugin such as NVIDIA's serves `nvidia.com/gpu` on the node, the CDI specification lacks GPUs, or a GPU has MIG enabled. They come from the conditions of the `GPUNode`. |
-| **Side panel** | Driver, CUDA version, age of the inventory, state of the node agent, the device plugin and CDI, the pods holding GPUs of the node, and every Kybernate workload: its phase, node, GPUs, isolation and the duration of the last suspend and resume. Red means hot, on its GPUs; orange means warm, in host memory. Editors suspend and resume a workload with its button. |
+| **Side panel** | Driver, CUDA version, age of the inventory, state of the node agent, the device plugin and CDI, the pods holding GPUs of the node, the host memory of suspended workloads and the images on disk with the node's budgets, if the node runs the disk tier, and every Kybernate workload: its phase, node, GPUs, isolation, image and the duration of its last transitions. Red means hot, on its GPUs; orange means warm, in host memory; blue means cold, on the node's disk. Editors suspend a workload, write it to disk and resume it with its buttons. |
 
 The dashboard watches the `GPUNode` resources with the user's token and shows every change within a second, through server-sent events. If a proxy does not let the event stream through, it falls back to refreshing every 5 seconds. Behind an Ingress, the stream needs proxy buffering to be off; the dashboard sends `X-Accel-Buffering: no` for NGINX.
 

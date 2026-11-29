@@ -192,6 +192,7 @@ code { font-family: var(--mono); font-size: .9em; background: var(--d-side); pad
 .temp i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
 .temp .t-hot { background: var(--d-hot); }
 .temp .t-warm { background: var(--d-warm); }
+.temp .t-cold { background: var(--d-cold); }
 .mcard { background: var(--d-panel); border: 1px solid var(--d-line); border-radius: 12px; padding: 11px 12px; display: grid; gap: 5px; cursor: pointer; transition: border-color .2s; }
 .mcard:hover, .mcard.hl { border-color: rgba(46, 54, 95, .5); }
 .mcard-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -200,6 +201,7 @@ code { font-family: var(--mono); font-size: .9em; background: var(--d-side); pad
 .state { font: 700 10px var(--mono); padding: 3px 7px; border-radius: 999px; letter-spacing: .03em; white-space: nowrap; }
 .state.ready { background: #fbe1d8; color: #9d3518; }
 .state.ram { background: #fdead6; color: #94500f; }
+.state.disk { background: #e3e6f5; color: #3a4377; }
 .state.busy { background: #fdf0e4; color: #8a4a1c; }
 .state.failed { background: #f9d6cf; color: #a93a1e; }
 .mcard-meta { font: 500 11.5px var(--mono); color: var(--d-muted); overflow-wrap: anywhere; }
