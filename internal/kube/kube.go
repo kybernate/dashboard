@@ -211,9 +211,10 @@ func (c *Client) WatchGPUWorkloads(ctx context.Context, token string) (watch.Int
 	return w, nil
 }
 
-// SetWorkloadState suspends or resumes a workload through spec.state.
+// SetWorkloadState suspends a workload into host memory, writes it to disk
+// or resumes it, through spec.state.
 func (c *Client) SetWorkloadState(ctx context.Context, token, namespace, name, state string) error {
-	if state != "Running" && state != "Suspended" {
+	if state != "Running" && state != "Suspended" && state != "Disk" {
 		return ErrInvalidState
 	}
 	dyn, err := c.dynamicFor(token)

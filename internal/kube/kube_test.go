@@ -200,6 +200,9 @@ func TestWorkloads(t *testing.T) {
 	if list[1].Spec.State != "Suspended" {
 		t.Fatalf("state after patch = %q", list[1].Spec.State)
 	}
+	if err := c.SetWorkloadState(ctx, "token", "ml", "b", "Disk"); err != nil {
+		t.Fatalf("Disk: %v", err)
+	}
 	if err := c.SetWorkloadState(ctx, "token", "ml", "b", "Paused"); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("invalid state: %v", err)
 	}

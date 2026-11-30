@@ -49,11 +49,15 @@
       kpiWorkloads: 'workloads hot · warm', stLeased: 'Leased', tagLeased: 'LEASED',
       cardLeased: 'Leased to a Kybernate workload', legendLeased: 'Leased',
       sideWorkloads: 'Workloads', sideNoWorkloads: 'No Kybernate workload yet. Pods with the RuntimeClass kybernate appear here.',
-      legendHot: 'hot · GPU', legendWarm: 'warm · RAM',
-      phase: { Pending: 'Pending', Running: 'Running', Suspending: 'Suspending', Suspended: 'Suspended', Waiting: 'Waiting for GPUs', Resuming: 'Resuming', Failed: 'Failed' },
+      legendHot: 'hot · GPU', legendWarm: 'warm · RAM', legendCold: 'cold · Disk',
+      phase: { Pending: 'Pending', Running: 'Running', Suspending: 'Suspending', Suspended: 'Suspended', Waiting: 'Waiting for GPUs', Resuming: 'Resuming', Parking: 'Writing to disk', Disk: 'On disk', Restoring: 'Reading from disk', Failed: 'Failed' },
       wlOn: (node, gpus) => `${node}${gpus ? ' · GPU ' + gpus : ''}`, wlLast: (s, r) => `suspend ${s} s · resume ${r} s`,
-      suspend: 'Suspend', resume: 'Resume', wlSaving: 'Sending…',
-      msgWorkload: (w, st) => `${w}: ${st === 'Suspended' ? 'suspending' : 'resuming'} requested.`,
+      wlDisk: (p, r) => `to disk ${p} s · from disk ${r} s`, wlImage: i => `image ${i}`,
+      suspend: 'Suspend', resume: 'Resume', toDisk: 'To disk', wlSaving: 'Sending…',
+      msgWorkload: (w, st) => `${w}: ${st === 'Suspended' ? 'suspending' : st === 'Disk' ? 'writing to disk' : 'resuming'} requested.`,
+      kpiTiers: 'workloads hot · warm · cold',
+      sideTiers: 'Memory and disk', sideRam: 'Suspended in RAM', sideDisk: 'Images on disk', sideNoImages: 'No image on this node.',
+      ofBudget: (u, b) => b ? `${u} of ${b}` : u, imageKept: 'kept',
       msgWorkloadFailed: (w, e) => `${w} could not be changed: ${e}`,
       sidePendingGpus: g => `reserved, released when the pod ends: GPU ${g}`,
       ago: s => s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`, never: 'never',
@@ -112,11 +116,15 @@
       kpiWorkloads: 'Workloads hot · warm', stLeased: 'Geleast', tagLeased: 'GELEAST',
       cardLeased: 'An einen Kybernate-Workload geleast', legendLeased: 'Geleast',
       sideWorkloads: 'Workloads', sideNoWorkloads: 'Noch kein Kybernate-Workload. Pods mit der RuntimeClass kybernate erscheinen hier.',
-      legendHot: 'hot · GPU', legendWarm: 'warm · RAM',
-      phase: { Pending: 'Wartet auf Start', Running: 'Läuft', Suspending: 'Wird ausgelagert', Suspended: 'Ausgelagert', Waiting: 'Wartet auf GPUs', Resuming: 'Wird fortgesetzt', Failed: 'Fehler' },
+      legendHot: 'hot · GPU', legendWarm: 'warm · RAM', legendCold: 'cold · Disk',
+      phase: { Pending: 'Wartet auf Start', Running: 'Läuft', Suspending: 'Wird ausgelagert', Suspended: 'Ausgelagert', Waiting: 'Wartet auf GPUs', Resuming: 'Wird fortgesetzt', Parking: 'Wird auf Disk geschrieben', Disk: 'Auf Disk', Restoring: 'Wird von Disk gelesen', Failed: 'Fehler' },
       wlOn: (node, gpus) => `${node}${gpus ? ' · GPU ' + gpus : ''}`, wlLast: (s, r) => `auslagern ${s} s · fortsetzen ${r} s`,
-      suspend: 'Auslagern', resume: 'Fortsetzen', wlSaving: 'Sendet …',
-      msgWorkload: (w, st) => `${w}: ${st === 'Suspended' ? 'Auslagern' : 'Fortsetzen'} angefordert.`,
+      wlDisk: (p, r) => `auf Disk ${p} s · von Disk ${r} s`, wlImage: i => `Abbild ${i}`,
+      suspend: 'Auslagern', resume: 'Fortsetzen', toDisk: 'Auf Disk', wlSaving: 'Sendet …',
+      msgWorkload: (w, st) => `${w}: ${st === 'Suspended' ? 'Auslagern' : st === 'Disk' ? 'Schreiben auf Disk' : 'Fortsetzen'} angefordert.`,
+      kpiTiers: 'Workloads hot · warm · cold',
+      sideTiers: 'Speicher und Disk', sideRam: 'Ausgelagert im RAM', sideDisk: 'Abbilder auf Disk', sideNoImages: 'Kein Abbild auf diesem Node.',
+      ofBudget: (u, b) => b ? `${u} von ${b}` : u, imageKept: 'behalten',
       msgWorkloadFailed: (w, e) => `${w} konnte nicht geändert werden: ${e}`,
       sidePendingGpus: g => `reserviert, frei sobald der Pod endet: GPU ${g}`,
       ago: s => s < 60 ? `vor ${s} s` : s < 3600 ? `vor ${Math.round(s / 60)} min` : `vor ${Math.round(s / 3600)} h`, never: 'nie',
@@ -318,7 +326,9 @@
     if (state.workloads.length) {
       const hot = state.workloads.filter(w => w.status.phase === 'Running').length;
       const warm = state.workloads.filter(w => w.status.phase === 'Suspended' || w.status.phase === 'Waiting').length;
-      kpis.splice(4, 0, [`${hot} · ${warm}`, t('kpiWorkloads')]);
+      const cold = state.workloads.filter(w => w.status.phase === 'Disk').length;
+      const anyDisk = cold || state.nodes.some(n => n.status && n.status.tiers);
+      kpis.splice(4, 0, anyDisk ? [`${hot} · ${warm} · ${cold}`, t('kpiTiers')] : [`${hot} · ${warm}`, t('kpiWorkloads')]);
     }
     if (attention) kpis.push([`${attention}`, t('kpiAttention'), 'alert']);
     $('dash-kpis').innerHTML = kpis.map(([b, s, c]) => `<div class="kpi ${c || ''}"><b>${esc(b)}</b><small>${esc(s)}</small></div>`).join('');
@@ -534,18 +544,38 @@
         ${pending.length ? `<small>${esc(t('sidePendingGpus', pending.join(', ')))}</small>` : ''}
       </div>`;
     }
+    h += renderTiers(node);
     h += renderWorkloads();
     $('dash-side').innerHTML = h;
   }
 
-  const PHASE_CLASS = { Running: 'ready', Suspended: 'ram', Waiting: 'busy', Suspending: 'busy', Resuming: 'busy', Pending: 'busy', Failed: 'failed' };
-  const PHASE_COLOR = { ready: '#d64f2d', ram: '#f0913f', busy: '#f0913f', failed: '#a93a1e' };
+  const gb = b => `${num.format(b / 2 ** 30)} GiB`;
+
+  // The warm and the disk tier of a node, if its node agent runs the disk tier.
+  function renderTiers(node) {
+    const tiers = node.status && node.status.tiers;
+    if (!tiers) return '';
+    let h = `<h4>${esc(t('sideTiers'))}</h4><dl class="info">
+      <dt>${esc(t('sideRam'))}</dt><dd>${esc(t('ofBudget', gb(tiers.ramUsedBytes || 0), tiers.ramBudgetBytes ? gb(tiers.ramBudgetBytes) : ''))}</dd>
+      <dt>${esc(t('sideDisk'))}</dt><dd>${esc(t('ofBudget', gb(tiers.diskUsedBytes || 0), tiers.diskBudgetBytes ? gb(tiers.diskBudgetBytes) : ''))}</dd>
+    </dl>`;
+    const images = node.status.images || [];
+    if (!images.length) return h + `<p class="side-empty">${esc(t('sideNoImages'))}</p>`;
+    for (const img of images) {
+      h += `<div class="pcard"><b>${esc(img.namespace + '/' + img.pod)}</b>
+        <small>${esc(img.container)} · ${img.gpuCount} GPU · ${esc(gb(img.sizeBytes))}${img.kept ? ' · ' + esc(t('imageKept')) : ''}</small></div>`;
+    }
+    return h;
+  }
+
+  const PHASE_CLASS = { Running: 'ready', Suspended: 'ram', Waiting: 'busy', Suspending: 'busy', Resuming: 'busy', Parking: 'busy', Disk: 'disk', Restoring: 'busy', Pending: 'busy', Failed: 'failed' };
+  const PHASE_COLOR = { ready: '#d64f2d', ram: '#f0913f', disk: '#6f7bb8', busy: '#f0913f', failed: '#a93a1e' };
 
   // All Kybernate workloads, as the models in the dashboard draft: the colour
   // shows where their state lives, hot in GPU memory or warm in host memory.
   function renderWorkloads() {
     let h = `<h4>${esc(t('sideWorkloads'))}</h4>`;
-    h += `<div class="dash-legend"><span class="temp"><i class="t-hot"></i>${esc(t('legendHot'))}</span><span class="temp"><i class="t-warm"></i>${esc(t('legendWarm'))}</span></div>`;
+    h += `<div class="dash-legend"><span class="temp"><i class="t-hot"></i>${esc(t('legendHot'))}</span><span class="temp"><i class="t-warm"></i>${esc(t('legendWarm'))}</span><span class="temp"><i class="t-cold"></i>${esc(t('legendCold'))}</span></div>`;
     if (!state.workloads.length) return h + `<p class="side-empty">${esc(t('sideNoWorkloads'))}</p>`;
     const canSuspend = state.session && state.session.access.suspend;
     for (const w of state.workloads) {
@@ -556,13 +586,22 @@
       const gpus = (st.containers || []).flatMap(c => (c.leasedGPUs && c.leasedGPUs.length ? c.leasedGPUs : c.physicalGPUs || []).slice(0, c.gpuCount));
       const node = state.nodes.find(n => n.name === st.nodeName);
       const idx = gpus.map(u => { const g = node && gpusOf(node).find(x => x.uuid === u); return g ? g.index : '?'; }).join(', ');
-      let action = '';
-      if (canSuspend && st.phase === 'Running') action = `<button type="button" data-wl="${esc(key)}" data-state="Suspended" ${busy ? 'disabled' : ''}>${esc(busy ? t('wlSaving') : t('suspend'))}</button>`;
-      if (canSuspend && (st.phase === 'Suspended' || st.phase === 'Waiting' || st.phase === 'Failed') && w.spec.state !== 'Running') action = `<button type="button" data-wl="${esc(key)}" data-state="Running" ${busy ? 'disabled' : ''}>${esc(busy ? t('wlSaving') : t('resume'))}</button>`;
+      // Disk is offered once the node reports its tiers, that is, runs the disk tier.
+      const diskTier = !!(node && node.status && node.status.tiers);
+      const btn = (to, label) => `<button type="button" data-wl="${esc(key)}" data-state="${to}" ${busy ? 'disabled' : ''}>${esc(busy ? t('wlSaving') : t(label))}</button>`;
+      const actions = [];
+      if (canSuspend) {
+        if (st.phase === 'Running') actions.push(btn('Suspended', 'suspend'));
+        if ((st.phase === 'Suspended' || st.phase === 'Waiting' || st.phase === 'Failed' || st.phase === 'Disk') && w.spec.state !== 'Running') actions.push(btn('Running', 'resume'));
+        if (diskTier && (st.phase === 'Running' || st.phase === 'Suspended') && w.spec.state !== 'Disk') actions.push(btn('Disk', 'toDisk'));
+      }
+      const action = busy ? btn('', 'wlSaving').replace(/data-state="[^"]*"/, '') : actions.join('');
       h += `<div class="mcard${st.nodeName === state.sel ? ' hl' : ''}" data-wl-node="${esc(st.nodeName || '')}">
         <div class="mcard-h"><b><i data-color="${PHASE_COLOR[cls]}"></i>${esc(key)}</b><span class="state ${cls}">${esc(tPhase(st.phase))}</span></div>
         <div class="mcard-meta">${esc(t('wlOn', st.nodeName || '–', idx))} · ${esc(st.isolation || 'strict')}</div>
         ${st.lastSuspendSeconds || st.lastResumeSeconds ? `<div class="mcard-meta">${esc(t('wlLast', st.lastSuspendSeconds || '–', st.lastResumeSeconds || '–'))}</div>` : ''}
+        ${st.lastParkSeconds || st.lastRestoreSeconds ? `<div class="mcard-meta">${esc(t('wlDisk', st.lastParkSeconds || '–', st.lastRestoreSeconds || '–'))}</div>` : ''}
+        ${st.image ? `<div class="mcard-meta">${esc(t('wlImage', st.image))}</div>` : ''}
         ${st.message ? `<div class="mcard-msg">${esc(st.message)}</div>` : ''}
         ${action ? `<div class="mcard-actions">${action}</div>` : ''}
       </div>`;

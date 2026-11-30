@@ -28,7 +28,28 @@ type GPUNodeStatus struct {
 	LeasedCount       int32       `json:"leasedCount,omitempty"`
 	GPUs              []GPU       `json:"gpus,omitempty"`
 	LastInventoryTime string      `json:"lastInventoryTime,omitempty"`
+	Tiers             *TierUsage  `json:"tiers,omitempty"`
+	Images            []DiskImage `json:"images,omitempty"`
 	Conditions        []Condition `json:"conditions,omitempty"`
+}
+
+// TierUsage is the host memory of suspended workloads and the disk use of
+// images on a node, with the node's budgets (0 means no limit).
+type TierUsage struct {
+	RAMUsedBytes    int64 `json:"ramUsedBytes"`
+	RAMBudgetBytes  int64 `json:"ramBudgetBytes,omitempty"`
+	DiskUsedBytes   int64 `json:"diskUsedBytes"`
+	DiskBudgetBytes int64 `json:"diskBudgetBytes,omitempty"`
+}
+
+// DiskImage is the image of a container on a node's disk.
+type DiskImage struct {
+	Namespace string `json:"namespace"`
+	Pod       string `json:"pod"`
+	Container string `json:"container"`
+	SizeBytes int64  `json:"sizeBytes"`
+	GPUCount  int32  `json:"gpuCount"`
+	Kept      bool   `json:"kept,omitempty"`
 }
 
 // GPU is one GPU of a node.
@@ -96,7 +117,7 @@ type GPUWorkload struct {
 	Status    GPUWorkloadStatus `json:"status"`
 }
 
-// GPUWorkloadSpec holds the desired state, Running or Suspended.
+// GPUWorkloadSpec holds the desired state, Running, Suspended or Disk.
 type GPUWorkloadSpec struct {
 	State string `json:"state,omitempty"`
 }
@@ -111,6 +132,9 @@ type GPUWorkloadStatus struct {
 	LastTransitionTime string           `json:"lastTransitionTime,omitempty"`
 	LastSuspendSeconds string           `json:"lastSuspendSeconds,omitempty"`
 	LastResumeSeconds  string           `json:"lastResumeSeconds,omitempty"`
+	Image              string           `json:"image,omitempty"`
+	LastParkSeconds    string           `json:"lastParkSeconds,omitempty"`
+	LastRestoreSeconds string           `json:"lastRestoreSeconds,omitempty"`
 }
 
 // ContainerLease describes the GPUs of one container of a workload.
