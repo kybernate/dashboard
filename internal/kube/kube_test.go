@@ -112,7 +112,7 @@ func gpuNode(name string, reserved []string, uuids ...string) *unstructured.Unst
 
 func fakeClient(objects ...runtime.Object) *Client {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{GPUNodes: "GPUNodeList", GPUWorkloads: "GPUWorkloadList"}, objects...)
+		map[schema.GroupVersionResource]string{GPUNodes: "GPUNodeList", GPUWorkloads: "GPUWorkloadList", Models: "ModelList"}, objects...)
 	c := New(&rest.Config{Host: "https://unused"}, "test")
 	c.dynamicFor = func(string) (dynamic.Interface, error) { return dyn, nil }
 	return c
@@ -205,5 +205,29 @@ func TestWorkloads(t *testing.T) {
 	}
 	if err := c.SetWorkloadState(ctx, "token", "ml", "b", "Paused"); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("invalid state: %v", err)
+	}
+}
+
+func TestModels(t *testing.T) {
+	model := func(ns, name string) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "kybernate.io/v1alpha1", "kind": "Model",
+			"metadata": map[string]any{"namespace": ns, "name": name},
+			"spec":     map[string]any{"nodeName": "gpu-01", "maxStandby": int64(2)},
+			"status": map[string]any{"phase": "Ready", "replicas": int64(1), "standbys": int64(1),
+				"plan":           map[string]any{"standby": int64(1), "reason": "standby added"},
+				"lastActivation": map[string]any{"time": "2026-11-30T09:00:00Z", "source": "Standby", "seconds": "5.5", "evicted": []any{"ml/other"}}},
+		}}
+	}
+	c := fakeClient(model("ml", "b"), model("ai", "a"))
+	list, err := c.ListModels(context.Background(), "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Namespace != "ai" || list[1].Name != "b" {
+		t.Fatalf("list = %+v", list)
+	}
+	if m := list[1]; m.Spec.NodeName != "gpu-01" || m.Status.Plan.Standby != 1 || m.Status.LastActivation.Source != "Standby" || m.Status.LastActivation.Evicted[0] != "ml/other" {
+		t.Fatalf("model = %+v", m)
 	}
 }

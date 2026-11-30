@@ -145,3 +145,70 @@ type ContainerLease struct {
 	PhysicalGPUs []string `json:"physicalGPUs,omitempty"`
 	LeasedGPUs   []string `json:"leasedGPUs,omitempty"`
 }
+
+// Model is an inference server that Kybernate's gateway starts on demand,
+// with the fields the dashboard shows.
+type Model struct {
+	Namespace string      `json:"namespace"`
+	Name      string      `json:"name"`
+	Spec      ModelSpec   `json:"spec"`
+	Status    ModelStatus `json:"status"`
+}
+
+// ModelSpec holds the node and the bounds of a model.
+type ModelSpec struct {
+	NodeName    string   `json:"nodeName,omitempty"`
+	ServedNames []string `json:"servedNames,omitempty"`
+	MaxReplicas int32    `json:"maxReplicas,omitempty"`
+	MinStandby  int32    `json:"minStandby,omitempty"`
+	MaxStandby  int32    `json:"maxStandby,omitempty"`
+}
+
+// ModelStatus is what the gateway reports about a model.
+type ModelStatus struct {
+	Phase          string           `json:"phase,omitempty"`
+	Message        string           `json:"message,omitempty"`
+	Image          string           `json:"image,omitempty"`
+	GPUCount       int32            `json:"gpuCount,omitempty"`
+	Replicas       int32            `json:"replicas,omitempty"`
+	Standbys       int32            `json:"standbys,omitempty"`
+	Queued         int32            `json:"queued,omitempty"`
+	Pods           []ModelPod       `json:"pods,omitempty"`
+	LastActivation *ModelActivation `json:"lastActivation,omitempty"`
+	Stats          ModelStats       `json:"stats,omitempty"`
+	Plan           ModelPlan        `json:"plan,omitempty"`
+}
+
+// ModelPod is a pod of a model with its role.
+type ModelPod struct {
+	Name     string   `json:"name"`
+	Role     string   `json:"role"`
+	Phase    string   `json:"phase,omitempty"`
+	Ready    bool     `json:"ready,omitempty"`
+	Draining bool     `json:"draining,omitempty"`
+	GPUs     []string `json:"gpus,omitempty"`
+}
+
+// ModelActivation is the last start of a replica on demand.
+type ModelActivation struct {
+	Time    string   `json:"time"`
+	Source  string   `json:"source"`
+	Seconds string   `json:"seconds"`
+	Evicted []string `json:"evicted,omitempty"`
+}
+
+// ModelStats are the demand the gateway learned.
+type ModelStats struct {
+	RequestRate    string `json:"requestRate,omitempty"`
+	DemandRate     string `json:"demandRate,omitempty"`
+	StandbySeconds string `json:"standbySeconds,omitempty"`
+	ImageSeconds   string `json:"imageSeconds,omitempty"`
+	StandbyBytes   int64  `json:"standbyBytes,omitempty"`
+}
+
+// ModelPlan is what the planner keeps ready for a model.
+type ModelPlan struct {
+	Standby    int32  `json:"standby,omitempty"`
+	CacheImage bool   `json:"cacheImage,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}

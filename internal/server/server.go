@@ -34,6 +34,8 @@ type Cluster interface {
 	ListGPUWorkloads(ctx context.Context, token string) ([]kube.GPUWorkload, error)
 	WatchGPUWorkloads(ctx context.Context, token string) (watch.Interface, error)
 	SetWorkloadState(ctx context.Context, token, namespace, name, state string) error
+	ListModels(ctx context.Context, token string) ([]kube.Model, error)
+	WatchModels(ctx context.Context, token string) (watch.Interface, error)
 	SetReservation(ctx context.Context, token, node, uuid string, reserved bool) (kube.GPUNode, error)
 }
 
@@ -71,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/gpunodes/{node}/gpus/{uuid}/reservation", s.withToken(s.setReservation))
 	mux.HandleFunc("GET /api/workloads", s.withToken(s.listWorkloads))
 	mux.HandleFunc("PUT /api/workloads/{namespace}/{name}/state", s.withToken(s.setWorkloadState))
+	mux.HandleFunc("GET /api/models", s.withToken(s.listModels))
 	unknown := func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, errorBody{Error: "unknown API endpoint"})
 	}
@@ -223,7 +226,7 @@ func (s *Server) gpuNodeEvents(w http.ResponseWriter, r *http.Request, token str
 	}
 }
 
-// snapshot reads the GPUNodes and the GPUWorkloads.
+// snapshot reads the GPUNodes, the GPUWorkloads and the Models.
 func (s *Server) snapshot(ctx context.Context, token string) (map[string]any, error) {
 	nodes, err := s.Cluster.ListGPUNodes(ctx, token)
 	if err != nil {
@@ -233,7 +236,11 @@ func (s *Server) snapshot(ctx context.Context, token string) (map[string]any, er
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"items": nodes, "workloads": workloads}, nil
+	models, err := s.Cluster.ListModels(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"items": nodes, "workloads": workloads, "models": models}, nil
 }
 
 // watchAll watches the GPUNodes and, if the user may, the GPUWorkloads.
@@ -245,6 +252,9 @@ func (s *Server) watchAll(ctx context.Context, token string) ([]watch.Interface,
 	out := []watch.Interface{nodes}
 	if wl, err := s.Cluster.WatchGPUWorkloads(ctx, token); err == nil {
 		out = append(out, wl)
+	}
+	if ms, err := s.Cluster.WatchModels(ctx, token); err == nil {
+		out = append(out, ms)
 	}
 	return out, nil
 }
@@ -293,6 +303,15 @@ func (s *Server) streamChanges(ctx context.Context, watchers []watch.Interface, 
 			}
 		}
 	}
+}
+
+func (s *Server) listModels(w http.ResponseWriter, r *http.Request, token string) {
+	models, err := s.Cluster.ListModels(r.Context(), token)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": models})
 }
 
 func (s *Server) listWorkloads(w http.ResponseWriter, r *http.Request, token string) {

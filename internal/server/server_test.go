@@ -100,6 +100,21 @@ func (f *fakeCluster) WatchGPUWorkloads(_ context.Context, token string) (watch.
 	return f.wlWatcher, nil
 }
 
+func (f *fakeCluster) ListModels(_ context.Context, token string) ([]kube.Model, error) {
+	if err := f.check(token); err != nil {
+		return nil, err
+	}
+	return []kube.Model{{Namespace: "ml", Name: "qwen", Spec: kube.ModelSpec{NodeName: "gpu-01"},
+		Status: kube.ModelStatus{Phase: "Ready", Replicas: 1, Standbys: 1, Plan: kube.ModelPlan{Standby: 1}}}}, nil
+}
+
+func (f *fakeCluster) WatchModels(_ context.Context, token string) (watch.Interface, error) {
+	if err := f.check(token); err != nil {
+		return nil, err
+	}
+	return watch.NewFake(), nil
+}
+
 func (f *fakeCluster) SetWorkloadState(_ context.Context, token, namespace, name, state string) error {
 	if err := f.check(token); err != nil {
 		return err
@@ -392,5 +407,22 @@ func TestWorkloadState(t *testing.T) {
 	rec := do(t, h, http.MethodGet, "/api/workloads", "", login(t, h, "good"), false)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"model"`) {
 		t.Fatalf("list: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestModelsAreListed(t *testing.T) {
+	h := newServer(&fakeCluster{})
+	rec := do(t, h, http.MethodGet, "/api/models", "", login(t, h, "viewer"), false)
+	var body struct {
+		Items []kube.Model `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("models: %d %s", rec.Code, rec.Body)
+	}
+	if len(body.Items) != 1 || body.Items[0].Name != "qwen" || body.Items[0].Status.Plan.Standby != 1 {
+		t.Fatalf("models = %+v", body.Items)
+	}
+	if rec := do(t, h, http.MethodGet, "/api/models", "", nil, false); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("without login: %d", rec.Code)
 	}
 }

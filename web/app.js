@@ -74,6 +74,11 @@
       msgReleased: (g, n) => `GPU ${g} on ${n} is available to regular pods again.`,
       msgFailed: (g, e) => `GPU ${g} could not be changed: ${e}`,
       sessionEnded: 'Your session has ended. Sign in again.',
+      sideModels: 'Models', sideNoModels: 'No model on this node.',
+      modelPhase: { Pending: 'Pending', Building: 'Building', Ready: 'Ready', Failed: 'Failed' },
+      mdReplicas: (r, s, p) => `${r} running · ${s} standby · plan ${p}`, mdQueued: n => `${n} waiting`,
+      mdCache: 'image cached', mdLast: (src, sec) => `last start ${src === 'Standby' ? 'from standby' : 'from image'} in ${sec} s`,
+      mdEvicted: e => `ended for it: ${e}`, mdDemand: d => `${d} demand events per hour`,
       emptyTitle: 'No GPU nodes yet',
       emptyText: 'Kybernate’s node agent creates a GPUNode for every node labelled <code>nvidia.com/gpu.present=true</code>. Check that Kybernate is installed and the agent runs: <code>kubectl -n kybernate-system get pods</code>.',
       noAccess: 'No access to the GPU inventory', notInstalled: 'Kybernate is not installed',
@@ -141,6 +146,11 @@
       msgReleased: (g, n) => `GPU ${g} auf ${n} steht regulären Pods wieder zur Verfügung.`,
       msgFailed: (g, e) => `GPU ${g} konnte nicht geändert werden: ${e}`,
       sessionEnded: 'Deine Sitzung ist abgelaufen. Bitte melde dich neu an.',
+      sideModels: 'Modelle', sideNoModels: 'Kein Modell auf diesem Node.',
+      modelPhase: { Pending: 'Wartet', Building: 'Abbild entsteht', Ready: 'Bereit', Failed: 'Fehler' },
+      mdReplicas: (r, s, p) => `${r} aktiv · ${s} in Bereitschaft · Plan ${p}`, mdQueued: n => `${n} wartend`,
+      mdCache: 'Abbild im Page-Cache', mdLast: (src, sec) => `letzter Start ${src === 'Standby' ? 'aus der Bereitschaft' : 'aus dem Abbild'} in ${sec} s`,
+      mdEvicted: e => `dafür beendet: ${e}`, mdDemand: d => `${d} Bedarfsereignisse pro Stunde`,
       emptyTitle: 'Noch keine GPU-Nodes',
       emptyText: 'Der Node-Agent von Kybernate legt für jeden Node mit dem Label <code>nvidia.com/gpu.present=true</code> einen GPUNode an. Prüfe, ob Kybernate installiert ist und der Agent läuft: <code>kubectl -n kybernate-system get pods</code>.',
       noAccess: 'Kein Zugriff auf das GPU-Inventar', notInstalled: 'Kybernate ist nicht installiert',
@@ -171,6 +181,7 @@
     session: null,
     nodes: [],
     workloads: [],
+    models: [],
     wlBusy: new Set(),
     sel: null,
     view: 'topo',
@@ -545,6 +556,7 @@
       </div>`;
     }
     h += renderTiers(node);
+    h += renderModels(node);
     h += renderWorkloads();
     $('dash-side').innerHTML = h;
   }
@@ -564,6 +576,34 @@
     for (const img of images) {
       h += `<div class="pcard"><b>${esc(img.namespace + '/' + img.pod)}</b>
         <small>${esc(img.container)} · ${img.gpuCount} GPU · ${esc(gb(img.sizeBytes))}${img.kept ? ' · ' + esc(t('imageKept')) : ''}</small></div>`;
+    }
+    return h;
+  }
+
+  const MODEL_CLASS = { Ready: 'ready', Building: 'busy', Pending: 'busy', Failed: 'failed' };
+  const fmtSec = v => { const n = parseFloat(v); return Number.isFinite(n) ? num.format(Math.round(n * 10) / 10) : '–'; };
+
+  // The models of a node: replicas, standbys and the plan of the gateway.
+  function renderModels(node) {
+    const models = state.models.filter(m => m.spec && m.spec.nodeName === node.name);
+    if (!state.models.length) return '';
+    let h = `<h4>${esc(t('sideModels'))}</h4>`;
+    if (!models.length) return h + `<p class="side-empty">${esc(t('sideNoModels'))}</p>`;
+    for (const m of models) {
+      const st = m.status || {};
+      const plan = st.plan || {};
+      const cls = MODEL_CLASS[st.phase] || 'busy';
+      const la = st.lastActivation;
+      const demand = st.stats && parseFloat(st.stats.demandRate);
+      h += `<div class="mcard">
+        <div class="mcard-h"><b>${esc(m.namespace + '/' + m.name)}</b><span class="state ${cls}">${esc((t('modelPhase')[st.phase]) || st.phase || '–')}</span></div>
+        <div class="mcard-meta">${esc(t('mdReplicas', st.replicas || 0, st.standbys || 0, plan.standby || 0))}${plan.cacheImage ? ' · ' + esc(t('mdCache')) : ''}${st.queued ? ' · ' + esc(t('mdQueued', st.queued)) : ''}</div>
+        ${la ? `<div class="mcard-meta">${esc(t('mdLast', la.source, fmtSec(la.seconds)))}</div>` : ''}
+        ${la && la.evicted && la.evicted.length ? `<div class="mcard-meta">${esc(t('mdEvicted', la.evicted.join(', ')))}</div>` : ''}
+        ${demand ? `<div class="mcard-meta">${esc(t('mdDemand', fmtSec(demand)))}</div>` : ''}
+        ${plan.reason ? `<div class="mcard-meta">${esc(plan.reason)}</div>` : ''}
+        ${st.message ? `<div class="mcard-msg">${esc(st.message)}</div>` : ''}
+      </div>`;
     }
     return h;
   }
@@ -674,20 +714,21 @@
   }
 
   /* ---------- Data ---------- */
-  function applyItems(items, workloads) {
-    const json = JSON.stringify([items, workloads]);
+  function applyItems(items, workloads, models) {
+    const json = JSON.stringify([items, workloads, models]);
     if (json === state.lastJSON) { renderSide(); return; }
     state.lastJSON = json;
     state.nodes = items;
     if (workloads) state.workloads = workloads;
+    if (models) state.models = models;
     if (!state.nodes.some(n => n.name === state.sel)) state.sel = state.nodes.length ? state.nodes[0].name : null;
     render();
   }
 
   async function refresh() {
     try {
-      const [data, wl] = await Promise.all([api('/api/gpunodes'), api('/api/workloads').catch(() => ({ items: [] }))]);
-      applyItems((data && data.items) || [], (wl && wl.items) || []);
+      const [data, wl, ms] = await Promise.all([api('/api/gpunodes'), api('/api/workloads').catch(() => ({ items: [] })), api('/api/models').catch(() => ({ items: [] }))]);
+      applyItems((data && data.items) || [], (wl && wl.items) || [], (ms && ms.items) || []);
     } catch (e) {
       handleError(e);
     }
@@ -714,7 +755,7 @@
     es.addEventListener('gpunodes', e => {
       failures = 0;
       if (state.live !== 'live') { state.live = 'live'; renderHeader(); }
-      try { const d = JSON.parse(e.data); applyItems(d.items || [], d.workloads || []); } catch { /* ignore a broken event */ }
+      try { const d = JSON.parse(e.data); applyItems(d.items || [], d.workloads || [], d.models || []); } catch { /* ignore a broken event */ }
     });
     es.onerror = async () => {
       failures++;
