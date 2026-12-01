@@ -28,6 +28,9 @@ import (
 // GPUNodes is the resource of the GPUNode custom resources.
 var GPUNodes = schema.GroupVersionResource{Group: "kybernate.io", Version: "v1alpha1", Resource: "gpunodes"}
 
+// Models is the resource of the Model custom resources.
+var Models = schema.GroupVersionResource{Group: "kybernate.io", Version: "v1alpha1", Resource: "models"}
+
 // GPUWorkloads is the resource of the GPUWorkload custom resources.
 var GPUWorkloads = schema.GroupVersionResource{Group: "kybernate.io", Version: "v1alpha1", Resource: "gpuworkloads"}
 
@@ -301,4 +304,55 @@ func mapError(err error) error {
 	default:
 		return err
 	}
+}
+
+// ListModels returns all Models the user may see, sorted by namespace and
+// name. Without the CRD, or without access, the list is empty.
+func (c *Client) ListModels(ctx context.Context, token string) ([]Model, error) {
+	dyn, err := c.dynamicFor(token)
+	if err != nil {
+		return nil, err
+	}
+	list, err := dyn.Resource(Models).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		if apierrors.IsNotFound(err) || apierrors.IsForbidden(err) {
+			return []Model{}, nil
+		}
+		return nil, mapError(err)
+	}
+	out := make([]Model, 0, len(list.Items))
+	for i := range list.Items {
+		raw, err := json.Marshal(list.Items[i].Object)
+		if err != nil {
+			return nil, err
+		}
+		var v struct {
+			Spec   ModelSpec   `json:"spec"`
+			Status ModelStatus `json:"status"`
+		}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return nil, fmt.Errorf("decoding Model %s: %w", list.Items[i].GetName(), err)
+		}
+		out = append(out, Model{Namespace: list.Items[i].GetNamespace(), Name: list.Items[i].GetName(), Spec: v.Spec, Status: v.Status})
+	}
+	slices.SortFunc(out, func(a, b Model) int {
+		if c := strings.Compare(a.Namespace, b.Namespace); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return out, nil
+}
+
+// WatchModels watches all Models.
+func (c *Client) WatchModels(ctx context.Context, token string) (watch.Interface, error) {
+	dyn, err := c.dynamicFor(token)
+	if err != nil {
+		return nil, err
+	}
+	w, err := dyn.Resource(Models).Watch(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return w, nil
 }

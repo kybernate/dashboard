@@ -8,6 +8,7 @@ A web dashboard for [Kybernate](https://github.com/kybernate/kybernate): the GPU
 - **Allocations and leases:** which pod holds which GPU, and which Kybernate workload has leased which pool GPU
 - **Workloads:** every Kybernate workload with its temperature, hot on its GPUs, warm in host memory or cold on the node's disk, and buttons to suspend it, write it to disk and resume it
 - **Memory and disk:** per node, the host memory of suspended workloads and the images on disk, with the node's budgets
+- **Models:** per node, the models of Kybernate's gateway with their running replicas, standbys and planned standbys, the last start on demand with its source, duration and the replicas ended for it, the learned demand and the reason of the plan
 - **Reservations:** reserve GPUs for Kybernate or return them to regular pods. A GPU held by a pod can be reserved as well and joins the pool once the pod has ended.
 - **Live and clear:** every change in the cluster shows within a second. Nodes that need attention, for example because another device plugin still runs there, are marked with a hint how to fix it.
 - **Your identity:** sign in with a Kubernetes bearer token. Kubernetes RBAC decides what you can see and change. The dashboard has no credentials of its own.
@@ -23,7 +24,7 @@ A web dashboard for [Kybernate](https://github.com/kybernate/kybernate): the GPU
 
 ## Status
 
-Phases 3 to 5 of the [Kybernate roadmap](https://github.com/kybernate/kybernate/blob/main/ROADMAP.md): inventory, reservation, leases, the warm tier and the disk tier. Models and actions across the cluster follow with the later phases.
+Phases 3 to 6 of the [Kybernate roadmap](https://github.com/kybernate/kybernate/blob/main/ROADMAP.md): inventory, reservation, leases, the warm tier, the disk tier and the models of the gateway. Actions across the cluster follow with the later phases.
 
 ## Authors
 
