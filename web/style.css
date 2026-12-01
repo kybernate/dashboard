@@ -167,6 +167,15 @@ code { font-family: var(--mono); font-size: .9em; background: var(--d-side); pad
 .pcard b { font-size: 13px; overflow-wrap: anywhere; }
 .pcard small { font: 500 11.5px var(--mono); color: var(--d-muted); overflow-wrap: anywhere; }
 .side-empty { color: var(--d-muted); font-size: 12.5px; }
+.meter-block { background: var(--d-panel); border: 1px solid var(--d-line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
+.meter-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.meter-h b { font-size: 13px; }
+.meter-block small { font: 500 11.5px var(--mono); color: var(--d-muted); overflow-wrap: anywhere; }
+.meter { position: relative; display: flex; height: 9px; border-radius: 5px; background: var(--d-side); overflow: hidden; }
+.meter span { display: block; height: 100%; transition: width .6s ease; }
+.meter .m-kyb { background: var(--d-cold); }
+.meter .m-other { background: var(--d-k8s); }
+.meter .m-budget { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--d-text); }
 
 @media (max-width: 1180px) {
   .dash-top { grid-template-columns: minmax(0, 1fr) auto; }

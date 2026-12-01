@@ -58,6 +58,11 @@
       kpiTiers: 'workloads hot · warm · cold',
       sideTiers: 'Memory and disk', sideRam: 'Suspended in RAM', sideDisk: 'Images on disk', sideNoImages: 'No image on this node.',
       ofBudget: (u, b) => b ? `${u} of ${b}` : u, imageKept: 'kept',
+      sideHostRam: 'Host memory', sideImageDisk: 'Disk of the images',
+      meterRam: (u, b) => b ? `suspended ${u} of ${b} budget` : `suspended ${u}`,
+      meterDisk: (u, b) => b ? `images ${u} of ${b} budget` : `images ${u}`,
+      meterFree: f => `${f} free`, meterOther: 'other use', meterBudget: 'budget',
+      imageCached: p => `${p} % in the page cache`, imageOwner: (k, n) => `${k} ${n}`,
       msgWorkloadFailed: (w, e) => `${w} could not be changed: ${e}`,
       sidePendingGpus: g => `reserved, released when the pod ends: GPU ${g}`,
       ago: s => s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`, never: 'never',
@@ -130,6 +135,11 @@
       kpiTiers: 'Workloads hot · warm · cold',
       sideTiers: 'Speicher und Disk', sideRam: 'Ausgelagert im RAM', sideDisk: 'Abbilder auf Disk', sideNoImages: 'Kein Abbild auf diesem Node.',
       ofBudget: (u, b) => b ? `${u} von ${b}` : u, imageKept: 'behalten',
+      sideHostRam: 'Host-RAM', sideImageDisk: 'Disk der Abbilder',
+      meterRam: (u, b) => b ? `ausgelagert ${u} von ${b} Budget` : `ausgelagert ${u}`,
+      meterDisk: (u, b) => b ? `Abbilder ${u} von ${b} Budget` : `Abbilder ${u}`,
+      meterFree: f => `${f} frei`, meterOther: 'andere Nutzung', meterBudget: 'Budget',
+      imageCached: p => `${p} % im Page-Cache`, imageOwner: (k, n) => `${k} ${n}`,
       msgWorkloadFailed: (w, e) => `${w} konnte nicht geändert werden: ${e}`,
       sidePendingGpus: g => `reserviert, frei sobald der Pod endet: GPU ${g}`,
       ago: s => s < 60 ? `vor ${s} s` : s < 3600 ? `vor ${Math.round(s / 60)} min` : `vor ${Math.round(s / 3600)} h`, never: 'nie',
@@ -559,6 +569,9 @@
     h += renderModels(node);
     h += renderWorkloads();
     $('dash-side').innerHTML = h;
+    // The content security policy forbids style attributes; set them here.
+    for (const el of $('dash-side').querySelectorAll('[data-w]')) el.style.width = `${el.dataset.w}%`;
+    for (const el of $('dash-side').querySelectorAll('[data-left]')) el.style.left = `${el.dataset.left}%`;
   }
 
   const gb = b => `${num.format(b / 2 ** 30)} GiB`;
@@ -567,17 +580,51 @@
   function renderTiers(node) {
     const tiers = node.status && node.status.tiers;
     if (!tiers) return '';
-    let h = `<h4>${esc(t('sideTiers'))}</h4><dl class="info">
-      <dt>${esc(t('sideRam'))}</dt><dd>${esc(t('ofBudget', gb(tiers.ramUsedBytes || 0), tiers.ramBudgetBytes ? gb(tiers.ramBudgetBytes) : ''))}</dd>
-      <dt>${esc(t('sideDisk'))}</dt><dd>${esc(t('ofBudget', gb(tiers.diskUsedBytes || 0), tiers.diskBudgetBytes ? gb(tiers.diskBudgetBytes) : ''))}</dd>
-    </dl>`;
-    const images = node.status.images || [];
+    let h = `<h4>${esc(t('sideTiers'))}</h4>`;
+    if (tiers.ramTotalBytes || tiers.diskCapacityBytes) {
+      if (tiers.ramTotalBytes) {
+        h += meter(t('sideHostRam'), tiers.ramTotalBytes, tiers.ramUsedBytes || 0, tiers.ramAvailableBytes || 0, tiers.ramBudgetBytes || 0,
+          t('meterRam', gb(tiers.ramUsedBytes || 0), tiers.ramBudgetBytes ? gb(tiers.ramBudgetBytes) : ''));
+      }
+      if (tiers.diskCapacityBytes) {
+        h += meter(t('sideImageDisk'), tiers.diskCapacityBytes, tiers.diskUsedBytes || 0, tiers.diskAvailableBytes || 0, tiers.diskBudgetBytes || 0,
+          t('meterDisk', gb(tiers.diskUsedBytes || 0), tiers.diskBudgetBytes ? gb(tiers.diskBudgetBytes) : ''));
+      }
+    } else {
+      // Older node agents report no capacity.
+      h += `<dl class="info">
+        <dt>${esc(t('sideRam'))}</dt><dd>${esc(t('ofBudget', gb(tiers.ramUsedBytes || 0), tiers.ramBudgetBytes ? gb(tiers.ramBudgetBytes) : ''))}</dd>
+        <dt>${esc(t('sideDisk'))}</dt><dd>${esc(t('ofBudget', gb(tiers.diskUsedBytes || 0), tiers.diskBudgetBytes ? gb(tiers.diskBudgetBytes) : ''))}</dd>
+      </dl>`;
+    }
+    const images = [...(node.status.images || [])].sort((a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0));
     if (!images.length) return h + `<p class="side-empty">${esc(t('sideNoImages'))}</p>`;
     for (const img of images) {
+      const parts = [img.container, `${img.gpuCount} GPU`, gb(img.sizeBytes || 0)];
+      if (img.kept) parts.push(t('imageKept'));
+      if (img.sizeBytes && img.cachedBytes) parts.push(t('imageCached', Math.min(100, Math.round(100 * img.cachedBytes / img.sizeBytes))));
+      const meta = [];
+      if (img.owner) meta.push(t('imageOwner', img.owner.kind, img.owner.name));
+      if (img.creationTime) meta.push(ago(img.creationTime));
       h += `<div class="pcard"><b>${esc(img.namespace + '/' + img.pod)}</b>
-        <small>${esc(img.container)} · ${img.gpuCount} GPU · ${esc(gb(img.sizeBytes))}${img.kept ? ' · ' + esc(t('imageKept')) : ''}</small></div>`;
+        <small>${esc(parts.join(' · '))}</small>${meta.length ? `<small>${esc(meta.join(' · '))}</small>` : ''}</div>`;
     }
     return h;
+  }
+
+  // meter shows how Kybernate's part, other use and free space share a
+  // node's memory or disk, with Kybernate's budget as a mark.
+  function meter(title, total, ours, available, budget, label) {
+    const pct = v => Math.max(0, Math.min(100, 100 * v / total)).toFixed(2);
+    const other = Math.max(0, total - available - ours);
+    return `<div class="meter-block">
+      <div class="meter-h"><b>${esc(title)}</b><small>${esc(gb(total))}</small></div>
+      <div class="meter" role="img" aria-label="${esc(`${label}, ${t('meterFree', gb(available))}`)}">
+        <span class="m-kyb" data-w="${pct(ours)}"></span><span class="m-other" data-w="${pct(other)}" title="${esc(t('meterOther'))}"></span>
+        ${budget ? `<i class="m-budget" data-left="${pct(budget)}" title="${esc(t('meterBudget'))}"></i>` : ''}
+      </div>
+      <small>${esc(label)} · ${esc(t('meterFree', gb(available)))}</small>
+    </div>`;
   }
 
   const MODEL_CLASS = { Ready: 'ready', Building: 'busy', Pending: 'busy', Failed: 'failed' };

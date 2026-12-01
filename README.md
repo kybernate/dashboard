@@ -7,7 +7,7 @@ A web dashboard for [Kybernate](https://github.com/kybernate/kybernate): the GPU
 - **Inventory:** every GPU node with model, VRAM, driver and an NVLink/PCIe topology view and matrix
 - **Allocations and leases:** which pod holds which GPU, and which Kybernate workload has leased which pool GPU
 - **Workloads:** every Kybernate workload with its temperature, hot on its GPUs, warm in host memory or cold on the node's disk, and buttons to suspend it, write it to disk and resume it
-- **Memory and disk:** per node, the host memory of suspended workloads and the images on disk, with the node's budgets
+- **Memory and disk:** per node, how much of the host memory suspended workloads take and how much of the disk the images take, next to other use, free space and the node's budgets; every image with its size, page cache share, owner and age
 - **Models:** per node, the models of Kybernate's gateway with their running replicas, standbys and planned standbys, the last start on demand with its source, duration and the replicas ended for it, the learned demand and the reason of the plan
 - **Reservations:** reserve GPUs for Kybernate or return them to regular pods. A GPU held by a pod can be reserved as well and joins the pool once the pod has ended.
 - **Live and clear:** every change in the cluster shows within a second. Nodes that need attention, for example because another device plugin still runs there, are marked with a hint how to fix it.
