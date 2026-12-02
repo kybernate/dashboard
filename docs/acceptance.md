@@ -41,3 +41,16 @@ The model must exist and have an image on at least one node, for example a model
 | T06 | The first event of `/api/gpunodes/events` lists the model. |
 
 In the browser, check the model view at a desktop width and at 390 pixels, in English and German: the list with temperature and counts, the nodes with the next start and the fastest node marked, the pods with *End*, the settings (disabled for a viewer and for a GitOps model, with the reason), the weekly demand and the start times per node.
+
+### Sign-in through OIDC and a proxy
+
+These need an identity provider that the API server trusts, see [Sign in through OIDC](install.md#4-sign-in-through-oidc-optional), and are checked by hand:
+
+| Test | Procedure | Expected |
+| --- | --- | --- |
+| OIDC sign-in | turn on `auth.oidc`, press *Sign in with your organisation* | the provider signs the user in and sends them back; the header shows the user with the prefix of the API server, for example `oidc:alice@example.com`, and the rights follow the roles bound to the user or their groups |
+| OIDC renewal | sign in with a provider that issues short-lived ID tokens and refresh tokens, wait until the ID token has expired | the dashboard keeps working without a new sign-in |
+| OIDC refused | cancel at the provider | the sign-in page shows the provider's error |
+| Proxy | turn on `auth.proxy` with `trustedCIDRs`, send `X-Forwarded-User` and `X-Forwarded-Groups` from an address in it | `/api/session` names that user with those groups, without `system:masters`; actions follow their roles |
+| Proxy headers from elsewhere | send the same headers from an address outside `trustedCIDRs`, for example through `kubectl port-forward` | 403 |
+| Chart without trust | install with `auth.proxy.enabled` but neither `trustedCIDRs` nor `secretName` | the chart refuses to render |
