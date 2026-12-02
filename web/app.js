@@ -80,9 +80,10 @@
       msgFailed: (g, e) => `GPU ${g} could not be changed: ${e}`,
       sessionEnded: 'Your session has ended. Sign in again.',
       sideModels: 'Models', sideNoModels: 'No model on this node.',
-      modelPhase: { Pending: 'Pending', Building: 'Building', Ready: 'Ready', Failed: 'Failed' },
+      modelPhase: { Pending: 'Pending', Building: 'Building', Ready: 'Ready', Failed: 'Failed', Unavailable: 'Unavailable' },
       mdReplicas: (r, s, p) => `${r} running · ${s} standby · plan ${p}`, mdQueued: n => `${n} waiting`,
-      mdCache: 'image cached', mdLast: (src, sec) => `last start ${src === 'Standby' ? 'from standby' : 'from image'} in ${sec} s`,
+      mdOthers: list => `also on ${list}`, mdOn: (r, s) => `${r} running, ${s} standby`,
+      mdCache: 'image cached', mdLast: (src, sec, node) => `last start ${src === 'Standby' ? 'from standby' : 'from image'}${node ? ' on ' + node : ''} in ${sec} s`,
       mdEvicted: e => `ended for it: ${e}`, mdDemand: d => `${d} demand events per hour`,
       emptyTitle: 'No GPU nodes yet',
       emptyText: 'Kybernate’s node agent creates a GPUNode for every node labelled <code>nvidia.com/gpu.present=true</code>. Check that Kybernate is installed and the agent runs: <code>kubectl -n kybernate-system get pods</code>.',
@@ -157,9 +158,10 @@
       msgFailed: (g, e) => `GPU ${g} konnte nicht geändert werden: ${e}`,
       sessionEnded: 'Deine Sitzung ist abgelaufen. Bitte melde dich neu an.',
       sideModels: 'Modelle', sideNoModels: 'Kein Modell auf diesem Node.',
-      modelPhase: { Pending: 'Wartet', Building: 'Abbild entsteht', Ready: 'Bereit', Failed: 'Fehler' },
+      modelPhase: { Pending: 'Wartet', Building: 'Abbild entsteht', Ready: 'Bereit', Failed: 'Fehler', Unavailable: 'Nicht verfügbar' },
       mdReplicas: (r, s, p) => `${r} aktiv · ${s} in Bereitschaft · Plan ${p}`, mdQueued: n => `${n} wartend`,
-      mdCache: 'Abbild im Page-Cache', mdLast: (src, sec) => `letzter Start ${src === 'Standby' ? 'aus der Bereitschaft' : 'aus dem Abbild'} in ${sec} s`,
+      mdOthers: list => `auch auf ${list}`, mdOn: (r, s) => `${r} aktiv, ${s} in Bereitschaft`,
+      mdCache: 'Abbild im Page-Cache', mdLast: (src, sec, node) => `letzter Start ${src === 'Standby' ? 'aus der Bereitschaft' : 'aus dem Abbild'}${node ? ' auf ' + node : ''} in ${sec} s`,
       mdEvicted: e => `dafür beendet: ${e}`, mdDemand: d => `${d} Bedarfsereignisse pro Stunde`,
       emptyTitle: 'Noch keine GPU-Nodes',
       emptyText: 'Der Node-Agent von Kybernate legt für jeden Node mit dem Label <code>nvidia.com/gpu.present=true</code> einen GPUNode an. Prüfe, ob Kybernate installiert ist und der Agent läuft: <code>kubectl -n kybernate-system get pods</code>.',
@@ -627,29 +629,41 @@
     </div>`;
   }
 
-  const MODEL_CLASS = { Ready: 'ready', Building: 'busy', Pending: 'busy', Failed: 'failed' };
+  const MODEL_CLASS = { Ready: 'ready', Building: 'busy', Pending: 'busy', Failed: 'failed', Unavailable: 'failed' };
   const fmtSec = v => { const n = parseFloat(v); return Number.isFinite(n) ? num.format(Math.round(n * 10) / 10) : '–'; };
 
-  // The models of a node: replicas, standbys and the plan of the gateway.
+  // The models of a node: their image there, replicas, standbys and the plan
+  // of the gateway for the node. A model may run on several nodes.
+  function modelOn(m, node) {
+    const st = m.status || {};
+    const entry = (st.nodes || []).find(n => n.name === node);
+    if (entry) return entry;
+    return m.spec && m.spec.nodeName === node ? { name: node, phase: st.phase } : null;
+  }
+
   function renderModels(node) {
-    const models = state.models.filter(m => m.spec && m.spec.nodeName === node.name);
     if (!state.models.length) return '';
+    const models = state.models.filter(m => modelOn(m, node.name));
     let h = `<h4>${esc(t('sideModels'))}</h4>`;
     if (!models.length) return h + `<p class="side-empty">${esc(t('sideNoModels'))}</p>`;
     for (const m of models) {
       const st = m.status || {};
-      const plan = st.plan || {};
-      const cls = MODEL_CLASS[st.phase] || 'busy';
+      const here = modelOn(m, node.name);
+      const plan = here.plan || {};
+      const cls = MODEL_CLASS[here.phase] || 'busy';
+      const others = (st.nodes || []).filter(n => n.name !== node.name);
       const la = st.lastActivation;
       const demand = st.stats && parseFloat(st.stats.demandRate);
       h += `<div class="mcard">
-        <div class="mcard-h"><b>${esc(m.namespace + '/' + m.name)}</b><span class="state ${cls}">${esc((t('modelPhase')[st.phase]) || st.phase || '–')}</span></div>
-        <div class="mcard-meta">${esc(t('mdReplicas', st.replicas || 0, st.standbys || 0, plan.standby || 0))}${plan.cacheImage ? ' · ' + esc(t('mdCache')) : ''}${st.queued ? ' · ' + esc(t('mdQueued', st.queued)) : ''}</div>
-        ${la ? `<div class="mcard-meta">${esc(t('mdLast', la.source, fmtSec(la.seconds)))}</div>` : ''}
+        <div class="mcard-h"><b>${esc(m.namespace + '/' + m.name)}</b><span class="state ${cls}">${esc((t('modelPhase')[here.phase]) || here.phase || '–')}</span></div>
+        <div class="mcard-meta">${esc(t('mdReplicas', here.replicas || 0, here.standbys || 0, plan.standby || 0))}${plan.cacheImage ? ' · ' + esc(t('mdCache')) : ''}${st.queued ? ' · ' + esc(t('mdQueued', st.queued)) : ''}</div>
+        ${others.length ? `<div class="mcard-meta">${esc(t('mdOthers', others.map(n => `${n.name} (${t('mdOn', n.replicas || 0, n.standbys || 0)})`).join(', ')))}</div>` : ''}
+        ${la ? `<div class="mcard-meta">${esc(t('mdLast', la.source, fmtSec(la.seconds), la.node || ''))}</div>` : ''}
         ${la && la.evicted && la.evicted.length ? `<div class="mcard-meta">${esc(t('mdEvicted', la.evicted.join(', ')))}</div>` : ''}
         ${demand ? `<div class="mcard-meta">${esc(t('mdDemand', fmtSec(demand)))}</div>` : ''}
         ${plan.reason ? `<div class="mcard-meta">${esc(plan.reason)}</div>` : ''}
-        ${st.message ? `<div class="mcard-msg">${esc(st.message)}</div>` : ''}
+        ${here.message ? `<div class="mcard-msg">${esc(here.message)}</div>` : ''}
+        ${st.message && st.message !== here.message ? `<div class="mcard-msg">${esc(st.message)}</div>` : ''}
       </div>`;
     }
     return h;

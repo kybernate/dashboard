@@ -105,7 +105,7 @@ func (f *fakeCluster) ListModels(_ context.Context, token string) ([]kube.Model,
 		return nil, err
 	}
 	return []kube.Model{{Namespace: "ml", Name: "qwen", Spec: kube.ModelSpec{NodeName: "gpu-01"},
-		Status: kube.ModelStatus{Phase: "Ready", Replicas: 1, Standbys: 1, Plan: kube.ModelPlan{Standby: 1}}}}, nil
+		Status: kube.ModelStatus{Phase: "Ready", Replicas: 1, Standbys: 1, Nodes: []kube.ModelNode{{Name: "gpu-01", Phase: "Ready", Plan: kube.ModelPlan{Standby: 1}}}}}}, nil
 }
 
 func (f *fakeCluster) WatchModels(_ context.Context, token string) (watch.Interface, error) {
@@ -419,7 +419,7 @@ func TestModelsAreListed(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK {
 		t.Fatalf("models: %d %s", rec.Code, rec.Body)
 	}
-	if len(body.Items) != 1 || body.Items[0].Name != "qwen" || body.Items[0].Status.Plan.Standby != 1 {
+	if len(body.Items) != 1 || body.Items[0].Name != "qwen" || body.Items[0].Status.Nodes[0].Plan.Standby != 1 {
 		t.Fatalf("models = %+v", body.Items)
 	}
 	if rec := do(t, h, http.MethodGet, "/api/models", "", nil, false); rec.Code != http.StatusUnauthorized {

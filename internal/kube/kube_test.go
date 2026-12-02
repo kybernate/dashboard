@@ -215,8 +215,9 @@ func TestModels(t *testing.T) {
 			"metadata": map[string]any{"namespace": ns, "name": name},
 			"spec":     map[string]any{"nodeName": "gpu-01", "maxStandby": int64(2)},
 			"status": map[string]any{"phase": "Ready", "replicas": int64(1), "standbys": int64(1),
-				"plan":           map[string]any{"standby": int64(1), "reason": "standby added"},
-				"lastActivation": map[string]any{"time": "2026-11-30T09:00:00Z", "source": "Standby", "seconds": "5.5", "evicted": []any{"ml/other"}}},
+				"nodes": []any{map[string]any{"name": "gpu-01", "phase": "Ready", "image": "b-1", "replicas": int64(1),
+					"plan": map[string]any{"standby": int64(1), "reason": "standby added"}}},
+				"lastActivation": map[string]any{"time": "2026-11-30T09:00:00Z", "node": "gpu-01", "source": "Standby", "seconds": "5.5", "evicted": []any{"ml/other"}}},
 		}}
 	}
 	c := fakeClient(model("ml", "b"), model("ai", "a"))
@@ -227,7 +228,8 @@ func TestModels(t *testing.T) {
 	if len(list) != 2 || list[0].Namespace != "ai" || list[1].Name != "b" {
 		t.Fatalf("list = %+v", list)
 	}
-	if m := list[1]; m.Spec.NodeName != "gpu-01" || m.Status.Plan.Standby != 1 || m.Status.LastActivation.Source != "Standby" || m.Status.LastActivation.Evicted[0] != "ml/other" {
+	if m := list[1]; m.Spec.NodeName != "gpu-01" || len(m.Status.Nodes) != 1 || m.Status.Nodes[0].Plan.Standby != 1 ||
+		m.Status.LastActivation.Node != "gpu-01" || m.Status.LastActivation.Source != "Standby" || m.Status.LastActivation.Evicted[0] != "ml/other" {
 		t.Fatalf("model = %+v", m)
 	}
 }

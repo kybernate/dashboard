@@ -173,33 +173,54 @@ type Model struct {
 	Status    ModelStatus `json:"status"`
 }
 
-// ModelSpec holds the node and the bounds of a model.
+// ModelSpec holds the nodes and the bounds of a model.
 type ModelSpec struct {
-	NodeName    string   `json:"nodeName,omitempty"`
-	ServedNames []string `json:"servedNames,omitempty"`
+	NodeName    string         `json:"nodeName,omitempty"`
+	Placement   ModelPlacement `json:"placement,omitempty"`
+	ServedNames []string       `json:"servedNames,omitempty"`
 	MaxReplicas int32    `json:"maxReplicas,omitempty"`
 	MinStandby  int32    `json:"minStandby,omitempty"`
 	MaxStandby  int32    `json:"maxStandby,omitempty"`
+}
+
+// ModelPlacement chooses the nodes a model may run on.
+type ModelPlacement struct {
+	NodeNames          []string          `json:"nodeNames,omitempty"`
+	NodeSelector       map[string]string `json:"nodeSelector,omitempty"`
+	MaxReplicasPerNode int32             `json:"maxReplicasPerNode,omitempty"`
+	Images             string            `json:"images,omitempty"`
 }
 
 // ModelStatus is what the gateway reports about a model.
 type ModelStatus struct {
 	Phase          string           `json:"phase,omitempty"`
 	Message        string           `json:"message,omitempty"`
-	Image          string           `json:"image,omitempty"`
 	GPUCount       int32            `json:"gpuCount,omitempty"`
+	Nodes          []ModelNode      `json:"nodes,omitempty"`
 	Replicas       int32            `json:"replicas,omitempty"`
 	Standbys       int32            `json:"standbys,omitempty"`
 	Queued         int32            `json:"queued,omitempty"`
 	Pods           []ModelPod       `json:"pods,omitempty"`
 	LastActivation *ModelActivation `json:"lastActivation,omitempty"`
 	Stats          ModelStats       `json:"stats,omitempty"`
-	Plan           ModelPlan        `json:"plan,omitempty"`
+}
+
+// ModelNode is the state of a model on one node: its image, replicas,
+// standbys and the plan of the gateway for that node.
+type ModelNode struct {
+	Name     string    `json:"name"`
+	Phase    string    `json:"phase,omitempty"`
+	Message  string    `json:"message,omitempty"`
+	Image    string    `json:"image,omitempty"`
+	Replicas int32     `json:"replicas,omitempty"`
+	Standbys int32     `json:"standbys,omitempty"`
+	Plan     ModelPlan `json:"plan,omitempty"`
 }
 
 // ModelPod is a pod of a model with its role.
 type ModelPod struct {
 	Name     string   `json:"name"`
+	Node     string   `json:"node,omitempty"`
 	Role     string   `json:"role"`
 	Phase    string   `json:"phase,omitempty"`
 	Ready    bool     `json:"ready,omitempty"`
@@ -210,6 +231,7 @@ type ModelPod struct {
 // ModelActivation is the last start of a replica on demand.
 type ModelActivation struct {
 	Time    string   `json:"time"`
+	Node    string   `json:"node,omitempty"`
 	Source  string   `json:"source"`
 	Seconds string   `json:"seconds"`
 	Evicted []string `json:"evicted,omitempty"`
@@ -224,7 +246,7 @@ type ModelStats struct {
 	StandbyBytes   int64  `json:"standbyBytes,omitempty"`
 }
 
-// ModelPlan is what the planner keeps ready for a model.
+// ModelPlan is what the planner keeps ready for a model on a node.
 type ModelPlan struct {
 	Standby    int32  `json:"standby,omitempty"`
 	CacheImage bool   `json:"cacheImage,omitempty"`
