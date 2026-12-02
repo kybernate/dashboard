@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
@@ -45,6 +46,14 @@ var (
 	ErrNotFound     = errors.New("not found")
 	ErrNotInstalled = errors.New("the GPUNode resource is not installed, install Kybernate first")
 	ErrUnknownGPU   = errors.New("the GPU does not belong to the node")
+	// ErrManaged is returned for a change of an object that a GitOps tool
+	// manages; the change would be overwritten.
+	ErrManaged = errors.New("managed by GitOps")
+	// ErrInvalid is returned for an action or a change that makes no sense,
+	// for example a negative number of replicas.
+	ErrInvalid = errors.New("invalid request")
+	// ErrConflict is returned when the object changed meanwhile.
+	ErrConflict = errors.New("changed meanwhile, try again")
 )
 
 // Client creates API clients for user tokens.
@@ -117,6 +126,9 @@ func (c *Client) Access(ctx context.Context, token string) (Access, error) {
 		return Access{}, err
 	}
 	if access.Suspend, err = allowed("patch", GPUWorkloads.Resource); err != nil {
+		return Access{}, err
+	}
+	if access.Models, err = allowed("patch", Models.Resource); err != nil {
 		return Access{}, err
 	}
 	return access, nil
@@ -251,6 +263,9 @@ func (c *Client) SetReservation(ctx context.Context, token, nodeName, uuid strin
 		if err != nil {
 			return err
 		}
+		if node.ManagedBy != "" {
+			return fmt.Errorf("%w: the reservations of %s are managed by %s", ErrManaged, nodeName, node.ManagedBy)
+		}
 		if !slices.ContainsFunc(node.Status.GPUs, func(g GPU) bool { return g.UUID == uuid }) {
 			return ErrUnknownGPU
 		}
@@ -288,12 +303,46 @@ func decode(obj *unstructured.Unstructured) (GPUNode, error) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return GPUNode{}, fmt.Errorf("decoding GPUNode %s: %w", obj.GetName(), err)
 	}
-	return GPUNode{Name: obj.GetName(), Spec: v.Spec, Status: v.Status}, nil
+	return GPUNode{Name: obj.GetName(), ManagedBy: managedBy(obj), Spec: v.Spec, Status: v.Status}, nil
+}
+
+// gitOpsManagers are the field managers of GitOps tools.
+var gitOpsManagers = map[string]string{
+	"argocd-controller":             "Argo CD",
+	"argocd-application-controller": "Argo CD",
+	"kustomize-controller":          "Flux",
+	"helm-controller":               "Flux",
+}
+
+// managedBy names the GitOps tool that manages an object, from its labels,
+// its annotations or the managers of its spec, or returns "". The
+// annotation kybernate.io/read-only: "true" marks an object as managed
+// elsewhere, too.
+func managedBy(obj *unstructured.Unstructured) string {
+	labels, annotations := obj.GetLabels(), obj.GetAnnotations()
+	switch {
+	case labels["argocd.argoproj.io/instance"] != "", annotations["argocd.argoproj.io/tracking-id"] != "":
+		return "Argo CD"
+	case labels["kustomize.toolkit.fluxcd.io/name"] != "", labels["helm.toolkit.fluxcd.io/name"] != "":
+		return "Flux"
+	case annotations["kybernate.io/read-only"] == "true":
+		return "the annotation kybernate.io/read-only"
+	}
+	for _, f := range obj.GetManagedFields() {
+		tool, ok := gitOpsManagers[f.Manager]
+		if !ok || f.FieldsV1 == nil {
+			continue
+		}
+		if strings.Contains(string(f.FieldsV1.Raw), `"f:spec"`) {
+			return tool
+		}
+	}
+	return ""
 }
 
 func mapError(err error) error {
 	switch {
-	case errors.Is(err, ErrUnknownGPU), errors.Is(err, ErrInvalidState):
+	case errors.Is(err, ErrUnknownGPU), errors.Is(err, ErrInvalidState), errors.Is(err, ErrManaged), errors.Is(err, ErrInvalid):
 		return err
 	case apierrors.IsUnauthorized(err):
 		return ErrUnauthorized
@@ -301,6 +350,10 @@ func mapError(err error) error {
 		return fmt.Errorf("%w: %s", ErrForbidden, err.Error())
 	case apierrors.IsNotFound(err):
 		return ErrNotFound
+	case apierrors.IsConflict(err):
+		return ErrConflict
+	case apierrors.IsInvalid(err):
+		return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	default:
 		return err
 	}
@@ -333,7 +386,8 @@ func (c *Client) ListModels(ctx context.Context, token string) ([]Model, error) 
 		if err := json.Unmarshal(raw, &v); err != nil {
 			return nil, fmt.Errorf("decoding Model %s: %w", list.Items[i].GetName(), err)
 		}
-		out = append(out, Model{Namespace: list.Items[i].GetNamespace(), Name: list.Items[i].GetName(), Spec: v.Spec, Status: v.Status})
+		out = append(out, Model{Namespace: list.Items[i].GetNamespace(), Name: list.Items[i].GetName(),
+			ManagedBy: managedBy(&list.Items[i]), Spec: v.Spec, Status: v.Status})
 	}
 	slices.SortFunc(out, func(a, b Model) int {
 		if c := strings.Compare(a.Namespace, b.Namespace); c != 0 {
@@ -355,4 +409,106 @@ func (c *Client) WatchModels(ctx context.Context, token string) (watch.Interface
 		return nil, mapError(err)
 	}
 	return w, nil
+}
+
+// Model actions and the annotations that ask Kybernate's gateway for them.
+var modelActions = map[string]string{
+	"wake":        "kybernate.io/wake",
+	"end-replica": "kybernate.io/end-replica",
+	"end-idle":    "kybernate.io/end-idle",
+	"build":       "kybernate.io/build-on",
+}
+
+// ModelAction asks the gateway for an action on a model: wake, end-replica
+// (value: the pod), end-idle or build (value: the node). The gateway carries
+// it out and records the result in status.lastAction. Actions are allowed
+// also on models that a GitOps tool manages: they only set an annotation
+// that the gateway removes again.
+func (c *Client) ModelAction(ctx context.Context, token, namespace, name, action, value string) error {
+	annotation, ok := modelActions[action]
+	if !ok {
+		return fmt.Errorf("%w: unknown action %q", ErrInvalid, action)
+	}
+	if (action == "end-replica" || action == "build") && strings.TrimSpace(value) == "" {
+		return fmt.Errorf("%w: the action %s needs a value", ErrInvalid, action)
+	}
+	if value == "" {
+		value = time.Now().UTC().Format(time.RFC3339)
+	}
+	dyn, err := c.dynamicFor(token)
+	if err != nil {
+		return err
+	}
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{annotation: value}}})
+	if err != nil {
+		return err
+	}
+	if _, err := dyn.Resource(Models).Namespace(namespace).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+		return mapError(err)
+	}
+	return nil
+}
+
+// ChangeModel changes the bounds or the nodes of a model. It refuses models
+// that a GitOps tool manages.
+func (c *Client) ChangeModel(ctx context.Context, token, namespace, name string, change ModelChange) (Model, error) {
+	for _, v := range []*int32{change.MinReplicas, change.MaxReplicas, change.MinStandby, change.MaxStandby} {
+		if v != nil && *v < 0 {
+			return Model{}, fmt.Errorf("%w: numbers must not be negative", ErrInvalid)
+		}
+	}
+	if change.MaxReplicas != nil && *change.MaxReplicas < 1 {
+		return Model{}, fmt.Errorf("%w: maxReplicas must be at least 1", ErrInvalid)
+	}
+	dyn, err := c.dynamicFor(token)
+	if err != nil {
+		return Model{}, err
+	}
+	res := dyn.Resource(Models).Namespace(namespace)
+	obj, err := res.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return Model{}, mapError(err)
+	}
+	if by := managedBy(obj); by != "" {
+		return Model{}, fmt.Errorf("%w: the model %s/%s is managed by %s; change it there", ErrManaged, namespace, name, by)
+	}
+	spec := map[string]any{}
+	set := func(field string, v *int32) {
+		if v != nil {
+			spec[field] = *v
+		}
+	}
+	set("minReplicas", change.MinReplicas)
+	set("maxReplicas", change.MaxReplicas)
+	set("minStandby", change.MinStandby)
+	set("maxStandby", change.MaxStandby)
+	if change.NodeNames != nil {
+		names := slices.Clone(*change.NodeNames)
+		slices.Sort(names)
+		names = slices.Compact(slices.DeleteFunc(names, func(n string) bool { return strings.TrimSpace(n) == "" }))
+		spec["placement"] = map[string]any{"nodeNames": names}
+	}
+	if len(spec) == 0 {
+		return Model{}, fmt.Errorf("%w: nothing to change", ErrInvalid)
+	}
+	patch, err := json.Marshal(map[string]any{"spec": spec, "metadata": map[string]any{"resourceVersion": obj.GetResourceVersion()}})
+	if err != nil {
+		return Model{}, err
+	}
+	updated, err := res.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
+	if err != nil {
+		return Model{}, mapError(err)
+	}
+	raw, err := json.Marshal(updated.Object)
+	if err != nil {
+		return Model{}, err
+	}
+	var v struct {
+		Spec   ModelSpec   `json:"spec"`
+		Status ModelStatus `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return Model{}, err
+	}
+	return Model{Namespace: namespace, Name: name, ManagedBy: managedBy(updated), Spec: v.Spec, Status: v.Status}, nil
 }

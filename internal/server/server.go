@@ -37,6 +37,8 @@ type Cluster interface {
 	ListModels(ctx context.Context, token string) ([]kube.Model, error)
 	WatchModels(ctx context.Context, token string) (watch.Interface, error)
 	SetReservation(ctx context.Context, token, node, uuid string, reserved bool) (kube.GPUNode, error)
+	ModelAction(ctx context.Context, token, namespace, name, action, value string) error
+	ChangeModel(ctx context.Context, token, namespace, name string, change kube.ModelChange) (kube.Model, error)
 }
 
 const (
@@ -74,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/workloads", s.withToken(s.listWorkloads))
 	mux.HandleFunc("PUT /api/workloads/{namespace}/{name}/state", s.withToken(s.setWorkloadState))
 	mux.HandleFunc("GET /api/models", s.withToken(s.listModels))
+	mux.HandleFunc("PATCH /api/models/{namespace}/{name}", s.withToken(s.changeModel))
+	mux.HandleFunc("POST /api/models/{namespace}/{name}/actions", s.withToken(s.modelAction))
 	unknown := func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, errorBody{Error: "unknown API endpoint"})
 	}
@@ -314,6 +318,45 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request, token string
 	writeJSON(w, http.StatusOK, map[string]any{"items": models})
 }
 
+// modelAction asks the gateway for an action on a model, see
+// kube.Client.ModelAction.
+func (s *Server) modelAction(w http.ResponseWriter, r *http.Request, token string) {
+	var req struct {
+		Action string `json:"action"`
+		Value  string `json:"value"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || req.Action == "" {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: `the body must be {"action": "wake"|"end-replica"|"end-idle"|"build", "value": "…"}`})
+		return
+	}
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	if err := s.Cluster.ModelAction(r.Context(), token, ns, name, req.Action, req.Value); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	s.Log.Info("model action", "model", ns+"/"+name, "action", req.Action, "value", req.Value)
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// changeModel changes the bounds or the nodes of a model.
+func (s *Server) changeModel(w http.ResponseWriter, r *http.Request, token string) {
+	var change kube.ModelChange
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&change); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: "the body may only set minReplicas, maxReplicas, minStandby, maxStandby and nodeNames: " + err.Error()})
+		return
+	}
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	m, err := s.Cluster.ChangeModel(r.Context(), token, ns, name, change)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	s.Log.Info("model changed", "model", ns+"/"+name)
+	writeJSON(w, http.StatusOK, m)
+}
+
 func (s *Server) listWorkloads(w http.ResponseWriter, r *http.Request, token string) {
 	workloads, err := s.Cluster.ListGPUWorkloads(r.Context(), token)
 	if err != nil {
@@ -386,8 +429,10 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 		status = http.StatusForbidden
 	case errors.Is(err, kube.ErrNotInstalled), errors.Is(err, kube.ErrNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, kube.ErrUnknownGPU), errors.Is(err, kube.ErrInvalidState):
+	case errors.Is(err, kube.ErrUnknownGPU), errors.Is(err, kube.ErrInvalidState), errors.Is(err, kube.ErrInvalid):
 		status = http.StatusBadRequest
+	case errors.Is(err, kube.ErrManaged), errors.Is(err, kube.ErrConflict):
+		status = http.StatusConflict
 	default:
 		s.Log.Warn("request to the Kubernetes API failed", "error", err)
 		msg = "the Kubernetes API server could not be reached or failed: " + msg

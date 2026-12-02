@@ -52,6 +52,16 @@ kubectl -n kybernate-system create token gpu-admin --duration=8h</code></pre>
       </form>
     </main>
 
+    <nav class="mode-bar" id="mode-bar" hidden data-i18n-aria="viewSwitch">
+      <button type="button" data-mode="nodes" aria-pressed="true" data-i18n="modeNodes">Nodes</button>
+      <button type="button" data-mode="models" aria-pressed="false" data-i18n="modeModels">Models</button>
+    </nav>
+
+    <div class="models-app" id="models-app" hidden>
+      <aside class="model-list" id="model-list" data-i18n-aria="modeModels"></aside>
+      <section class="model-detail" id="model-detail" aria-live="polite"></section>
+    </div>
+
     <div class="dash-body" id="app" hidden>
       <nav class="dash-nodes" id="dash-nodes" data-i18n-aria="nodes"></nav>
       <section class="dash-main" aria-live="polite">
