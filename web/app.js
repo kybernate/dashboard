@@ -13,7 +13,7 @@
   /* ---------- Language ---------- */
   const I18N = {
     en: {
-      signIn: 'Sign in', signOut: 'Sign out', token: 'Token',
+      signIn: 'Sign in', signOut: 'Sign out', token: 'Token', signInSSO: 'Sign in with your organisation', orToken: 'or with a Kubernetes token',
       signInIntro: 'Enter a Kubernetes bearer token. The dashboard acts with this token, so Kubernetes RBAC decides what you can see and change.',
       tokenHow: 'How do I get a token?',
       tokenHowText: 'Create a ServiceAccount with access to the GPU inventory and request a token for it:',
@@ -110,7 +110,7 @@
       topoLabel: n => `Topology of ${n}`, matrixLabel: 'GPU connection matrix',
     },
     de: {
-      signIn: 'Anmelden', signOut: 'Abmelden', token: 'Token',
+      signIn: 'Anmelden', signOut: 'Abmelden', token: 'Token', signInSSO: 'Mit deiner Organisation anmelden', orToken: 'oder mit einem Kubernetes-Token',
       signInIntro: 'Gib einen Kubernetes-Bearer-Token ein. Das Dashboard handelt mit diesem Token, Kubernetes-RBAC entscheidet also, was du sehen und ändern darfst.',
       tokenHow: 'Wie bekomme ich einen Token?',
       tokenHowText: 'Lege einen ServiceAccount mit Zugriff auf das GPU-Inventar an und fordere einen Token dafür an:',
@@ -1068,7 +1068,14 @@
     $('empty').hidden = true;
     $('login').hidden = false;
     $('login-error').textContent = error;
-    $('token').focus();
+    // The sign-in methods the dashboard offers.
+    api('/api/auth').then(m => {
+      if (!m) return;
+      $('sso').hidden = !m.oidc;
+      $('login-or').hidden = !(m.oidc && m.token);
+      $('login-form').classList.toggle('no-token', !m.token);
+      if (m.token) $('token').focus(); else if (m.oidc) $('sso').focus();
+    }).catch(() => $('token').focus());
   }
 
   function showEmpty(title, html) {
@@ -1286,11 +1293,15 @@
   /* ---------- Start ---------- */
   applyStaticTexts();
   (async () => {
+    // A failed OIDC sign-in comes back with ?error=.
+    const params = new URLSearchParams(location.search);
+    const signInError = params.get('error') || '';
+    if (signInError) history.replaceState(null, '', location.pathname);
     try {
       state.session = await api('/api/session');
       await showApp();
     } catch (e) {
-      showLogin(e.status === 401 ? '' : e.message);
+      showLogin(signInError || (e.status === 401 ? '' : e.message));
     }
   })();
 })();

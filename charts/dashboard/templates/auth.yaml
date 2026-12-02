@@ -1,0 +1,55 @@
+{{- if and .Values.auth.oidc.enabled (not .Values.auth.sessionSecretName) }}
+{{- $name := include "dashboard.sessionSecret" . }}
+{{- $old := lookup "v1" "Secret" .Release.Namespace $name }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "dashboard.labels" . | nindent 4 }}
+type: Opaque
+data:
+  # Encrypts the OIDC sessions; kept across upgrades so that users stay
+  # signed in.
+  session-secret: {{ if $old }}{{ index $old.data "session-secret" }}{{ else }}{{ randAlphaNum 48 | b64enc }}{{ end }}
+---
+{{- end }}
+{{- if .Values.auth.proxy.enabled }}
+{{- if and (not .Values.auth.proxy.trustedCIDRs) (not .Values.auth.proxy.secretName) }}
+{{- fail "auth.proxy needs trustedCIDRs or secretName; without them anyone could act as anyone" }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "dashboard.fullname" . }}
+  labels:
+    {{- include "dashboard.labels" . | nindent 4 }}
+---
+# Behind an authenticating proxy, the dashboard acts for the users the
+# proxy names. It refuses to impersonate the group system:masters.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "dashboard.fullname" . }}-impersonator
+  labels:
+    {{- include "dashboard.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["users", "groups"]
+    verbs: ["impersonate"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "dashboard.fullname" . }}-impersonator
+  labels:
+    {{- include "dashboard.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "dashboard.fullname" . }}-impersonator
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "dashboard.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

@@ -14,9 +14,15 @@ spec:
       labels:
         {{- include "dashboard.labels" . | nindent 8 }}
     spec:
+      {{- if .Values.auth.proxy.enabled }}
+      # Behind a proxy, the dashboard impersonates the users the proxy names.
+      serviceAccountName: {{ include "dashboard.fullname" . }}
+      automountServiceAccountToken: true
+      {{- else }}
       # No ServiceAccount token: the dashboard only acts with the tokens of
       # the signed-in users.
       automountServiceAccountToken: false
+      {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -40,6 +46,32 @@ spec:
             {{- with .Values.clusterName }}
             - --cluster-name={{ . }}
             {{- end }}
+            - --auth={{ include "dashboard.authMethods" . }}
+            {{- with .Values.auth.oidc }}
+            {{- if .enabled }}
+            - --session-secret-file=/var/run/kybernate/session/session-secret
+            - --oidc-issuer-url={{ required "auth.oidc.issuerURL" .issuerURL }}
+            - --oidc-client-id={{ required "auth.oidc.clientID" .clientID }}
+            - --oidc-client-secret-file=/var/run/kybernate/oidc/client-secret
+            - --oidc-redirect-url={{ required "auth.oidc.redirectURL" .redirectURL }}
+            - --oidc-scopes={{ join "," .scopes }}
+            {{- if .caConfigMap }}
+            - --oidc-ca-file=/var/run/kybernate/oidc-ca/ca.crt
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.auth.proxy }}
+            {{- if .enabled }}
+            - --proxy-user-header={{ .userHeader }}
+            - --proxy-groups-header={{ .groupsHeader }}
+            {{- with .trustedCIDRs }}
+            - --proxy-trusted-cidrs={{ join "," . }}
+            {{- end }}
+            {{- if .secretName }}
+            - --proxy-secret-file=/var/run/kybernate/proxy/secret
+            {{- end }}
+            {{- end }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -60,8 +92,27 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - name: api-ca
-              mountPath: /var/run/kybernate
+              mountPath: /var/run/kybernate/ca.crt
+              subPath: ca.crt
               readOnly: true
+            {{- if .Values.auth.oidc.enabled }}
+            - name: session
+              mountPath: /var/run/kybernate/session
+              readOnly: true
+            - name: oidc
+              mountPath: /var/run/kybernate/oidc
+              readOnly: true
+            {{- if .Values.auth.oidc.caConfigMap }}
+            - name: oidc-ca
+              mountPath: /var/run/kybernate/oidc-ca
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- if and .Values.auth.proxy.enabled .Values.auth.proxy.secretName }}
+            - name: proxy
+              mountPath: /var/run/kybernate/proxy
+              readOnly: true
+            {{- end }}
       volumes:
         - name: api-ca
           configMap:
@@ -69,6 +120,24 @@ spec:
             items:
               - key: {{ .Values.apiServer.caKey }}
                 path: ca.crt
+        {{- if .Values.auth.oidc.enabled }}
+        - name: session
+          secret:
+            secretName: {{ include "dashboard.sessionSecret" . }}
+        - name: oidc
+          secret:
+            secretName: {{ required "auth.oidc.clientSecretName" .Values.auth.oidc.clientSecretName }}
+        {{- with .Values.auth.oidc.caConfigMap }}
+        - name: oidc-ca
+          configMap:
+            name: {{ . }}
+        {{- end }}
+        {{- end }}
+        {{- if and .Values.auth.proxy.enabled .Values.auth.proxy.secretName }}
+        - name: proxy
+          secret:
+            secretName: {{ .Values.auth.proxy.secretName }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

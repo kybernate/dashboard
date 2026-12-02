@@ -286,3 +286,8 @@ code { font-family: var(--mono); font-size: .9em; background: var(--d-side); pad
   .model-list { border-right: 0; border-bottom: 1px solid var(--d-line); max-height: 40vh; overflow: auto; }
   .model-detail { padding: 16px; }
 }
+
+.sso-btn { text-decoration: none; text-align: center; justify-self: stretch; }
+.login-or { text-align: center; font-size: 12.5px; }
+.login-card.no-token textarea, .login-card.no-token label[for="token"], .login-card.no-token #login-submit,
+.login-card.no-token [data-i18n="signInIntro"], .login-card.no-token details, .login-card.no-token .login-or { display: none; }

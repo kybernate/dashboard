@@ -22,3 +22,17 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- define "dashboard.image" -}}
 {{- printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) -}}
 {{- end -}}
+
+{{/* The sign-in methods for --auth. */}}
+{{- define "dashboard.authMethods" -}}
+{{- $m := list -}}
+{{- if .Values.auth.token -}}{{- $m = append $m "token" -}}{{- end -}}
+{{- if .Values.auth.oidc.enabled -}}{{- $m = append $m "oidc" -}}{{- end -}}
+{{- if .Values.auth.proxy.enabled -}}{{- $m = append $m "proxy" -}}{{- end -}}
+{{- if not $m -}}{{- fail "turn on at least one of auth.token, auth.oidc.enabled and auth.proxy.enabled" -}}{{- end -}}
+{{- join "," $m -}}
+{{- end -}}
+
+{{- define "dashboard.sessionSecret" -}}
+{{- default (printf "%s-session" (include "dashboard.fullname" .)) .Values.auth.sessionSecretName -}}
+{{- end -}}

@@ -332,11 +332,11 @@ func TestManagedBy(t *testing.T) {
 		}
 	}
 	m := model("ml", "d", nil)
-	m.SetManagedFields([]metav1.ManagedFieldsEntry{{Manager: "argocd-controller", FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:spec":{"f:maxReplicas":{}}}`)}}})
+	m.SetManagedFields([]metav1.ManagedFieldsEntry{{Manager: "argocd-controller", FieldsV1: metav1.NewFieldsV1(`{"f:spec":{"f:maxReplicas":{}}}`)}})
 	if got := managedBy(m); got != "Argo CD" {
 		t.Fatalf("managed fields: %q", got)
 	}
-	m.SetManagedFields([]metav1.ManagedFieldsEntry{{Manager: "kubectl", FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:spec":{}}`)}}})
+	m.SetManagedFields([]metav1.ManagedFieldsEntry{{Manager: "kubectl", FieldsV1: metav1.NewFieldsV1(`{"f:spec":{}}`)}})
 	m.SetAnnotations(map[string]string{"kybernate.io/read-only": "true"})
 	if got := managedBy(m); got == "" {
 		t.Fatal("the read-only annotation was ignored")

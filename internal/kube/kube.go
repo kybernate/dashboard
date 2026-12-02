@@ -5,6 +5,8 @@ package kube
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,6 +62,9 @@ var (
 type Client struct {
 	base      *rest.Config
 	userAgent string
+	// ImpersonatorTokenFile is the token of the dashboard's own
+	// ServiceAccount, used only for tokens from ImpersonationToken.
+	ImpersonatorTokenFile string
 
 	// Overridable in tests.
 	dynamicFor func(token string) (dynamic.Interface, error)
@@ -77,9 +82,57 @@ func New(base *rest.Config, userAgent string) *Client {
 
 func (c *Client) config(token string) *rest.Config {
 	cfg := rest.CopyConfig(c.base)
-	cfg.BearerToken = token
 	cfg.UserAgent = c.userAgent
+	if id, ok := parseImpersonation(token); ok && c.ImpersonatorTokenFile != "" {
+		cfg.BearerTokenFile = c.ImpersonatorTokenFile
+		cfg.Impersonate = rest.ImpersonationConfig{UserName: id.User, Groups: id.Groups}
+		return cfg
+	}
+	cfg.BearerToken = token
 	return cfg
+}
+
+// impersonationPrefix marks a token that stands for a user named by an
+// authenticating proxy. It never leaves the dashboard, and it carries a key
+// made at start, so that nobody can forge one by signing in with a token
+// that looks like it.
+const impersonationPrefix = "kybernate-impersonate:"
+
+var impersonationKey = func() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}()
+
+// IsImpersonationToken reports whether a token claims to stand for an
+// impersonated user. Tokens from users never may.
+func IsImpersonationToken(token string) bool { return strings.HasPrefix(token, impersonationPrefix) }
+
+type impersonation struct {
+	User   string   `json:"u"`
+	Groups []string `json:"g,omitempty"`
+}
+
+// ImpersonationToken stands for a user and their groups, named by an
+// authenticating proxy. Calls with it run as the dashboard's ServiceAccount
+// impersonating that user.
+func ImpersonationToken(user string, groups []string) string {
+	raw, _ := json.Marshal(impersonation{User: user, Groups: groups})
+	return impersonationPrefix + impersonationKey + ":" + string(raw)
+}
+
+func parseImpersonation(token string) (impersonation, bool) {
+	rest, ok := strings.CutPrefix(token, impersonationPrefix+impersonationKey+":")
+	if !ok {
+		return impersonation{}, false
+	}
+	var id impersonation
+	if json.Unmarshal([]byte(rest), &id) != nil || id.User == "" {
+		return impersonation{}, false
+	}
+	return id, true
 }
 
 // WhoAmI returns the user the token belongs to. It fails with ErrUnauthorized
@@ -333,7 +386,7 @@ func managedBy(obj *unstructured.Unstructured) string {
 		if !ok || f.FieldsV1 == nil {
 			continue
 		}
-		if strings.Contains(string(f.FieldsV1.Raw), `"f:spec"`) {
+		if strings.Contains(f.FieldsV1.GetRawString(), `"f:spec"`) {
 			return tool
 		}
 	}
