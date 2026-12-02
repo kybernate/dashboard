@@ -231,3 +231,25 @@ func TestModels(t *testing.T) {
 		t.Fatalf("model = %+v", m)
 	}
 }
+
+func TestGPUNodeTiersAndImages(t *testing.T) {
+	n := gpuNode("node-a", nil, "GPU-a0")
+	st := n.Object["status"].(map[string]any)
+	st["tiers"] = map[string]any{"ramUsedBytes": int64(10), "ramBudgetBytes": int64(50), "ramTotalBytes": int64(100), "ramAvailableBytes": int64(60),
+		"diskUsedBytes": int64(20), "diskCapacityBytes": int64(1000), "diskAvailableBytes": int64(700)}
+	st["images"] = []any{map[string]any{"namespace": "ml", "pod": "llm-1", "container": "server", "sizeBytes": int64(20), "gpuCount": int64(2),
+		"kept": true, "cachedBytes": int64(5), "owner": map[string]any{"apiVersion": "kybernate.io/v1alpha1", "kind": "Model", "name": "llm"},
+		"creationTime": "2026-01-01T00:00:00Z"}}
+	nodes, err := fakeClient(n).ListGPUNodes(context.Background(), "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tiers := nodes[0].Status.Tiers
+	if tiers == nil || tiers.RAMTotalBytes != 100 || tiers.RAMAvailableBytes != 60 || tiers.DiskCapacityBytes != 1000 || tiers.DiskAvailableBytes != 700 {
+		t.Fatalf("tiers = %+v", tiers)
+	}
+	img := nodes[0].Status.Images
+	if len(img) != 1 || img[0].CachedBytes != 5 || img[0].Owner == nil || img[0].Owner.Name != "llm" || img[0].CreationTime == "" {
+		t.Fatalf("images = %+v", img)
+	}
+}

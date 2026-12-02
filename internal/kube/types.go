@@ -40,6 +40,12 @@ type TierUsage struct {
 	RAMBudgetBytes  int64 `json:"ramBudgetBytes,omitempty"`
 	DiskUsedBytes   int64 `json:"diskUsedBytes"`
 	DiskBudgetBytes int64 `json:"diskBudgetBytes,omitempty"`
+	// The host memory of the node and the file system of the images, which
+	// newer node agents report; 0 when unknown.
+	RAMTotalBytes      int64 `json:"ramTotalBytes,omitempty"`
+	RAMAvailableBytes  int64 `json:"ramAvailableBytes,omitempty"`
+	DiskCapacityBytes  int64 `json:"diskCapacityBytes,omitempty"`
+	DiskAvailableBytes int64 `json:"diskAvailableBytes,omitempty"`
 }
 
 // DiskImage is the image of a container on a node's disk.
@@ -50,6 +56,18 @@ type DiskImage struct {
 	SizeBytes int64  `json:"sizeBytes"`
 	GPUCount  int32  `json:"gpuCount"`
 	Kept      bool   `json:"kept,omitempty"`
+	// CachedBytes is the part of the image in the page cache.
+	CachedBytes int64 `json:"cachedBytes,omitempty"`
+	// Owner is the controller of the pod the image was written from, for
+	// example a Model.
+	Owner        *ImageOwner `json:"owner,omitempty"`
+	CreationTime string      `json:"creationTime,omitempty"`
+}
+
+// ImageOwner names the controller of the pod an image was written from.
+type ImageOwner struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
 }
 
 // GPU is one GPU of a node.
