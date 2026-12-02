@@ -22,3 +22,22 @@ The tests run on any cluster with Kybernate installed, see [Kybernate acceptance
 | Language | open the dashboard in a browser set to German, then press the language button | German UI, then English |
 | Sign out | press *Sign out* | the cookie is deleted, the sign-in page shows |
 | Phone width | open the dashboard at 390 pixels width | no horizontal scrolling, every control reachable |
+
+## Phase 8: model view and actions
+
+```bash
+hack/acceptance/phase8.sh <namespace>/<model>
+```
+
+The model must exist and have an image on at least one node, for example a model of Kybernate's `hack/acceptance/phase8.sh`. The script creates the ServiceAccounts `kybernate-acc-viewer` and `kybernate-acc-editor` with the roles `kybernate-viewer` and `kybernate-editor` in the model's namespace, signs in with their tokens through the dashboard's API and deletes them at the end. Set `KUBECTL` and `DASHBOARD` (namespace/service) if needed.
+
+| Test | What is checked |
+| --- | --- |
+| T01 | Both sign in; the session reports `access.models` false for the viewer and true for the editor. |
+| T02 | `GET /api/models` lists the model with the readiness of its nodes. |
+| T03 | The viewer cannot wake the model (403), the editor can (202), and the gateway records it in `status.lastAction`. Unknown actions get 400, actions without the request header 403. |
+| T04 | The viewer cannot change the model (403), the editor can (200); the pod template cannot be changed (400). |
+| T05 | With the label `argocd.argoproj.io/instance`, the model shows as managed by Argo CD, changes get 409, actions are still accepted. |
+| T06 | The first event of `/api/gpunodes/events` lists the model. |
+
+In the browser, check the model view at a desktop width and at 390 pixels, in English and German: the list with temperature and counts, the nodes with the next start and the fastest node marked, the pods with *End*, the settings (disabled for a viewer and for a GitOps model, with the reason), the weekly demand and the start times per node.
