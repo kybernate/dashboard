@@ -521,7 +521,7 @@ func (s *Server) setWorkloadState(w http.ResponseWriter, r *http.Request, token 
 		State string `json:"state"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: `the body must be {"state": "Running"|"Suspended"|"Disk"}`})
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: `the body must be {"state": "Running"|"Suspended"|"Disk"|"Exported"}`})
 		return
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")

@@ -50,11 +50,18 @@
       cardLeased: 'Leased to a Kybernate workload', legendLeased: 'Leased',
       sideWorkloads: 'Workloads', sideNoWorkloads: 'No Kybernate workload yet. Pods with the RuntimeClass kybernate appear here.',
       legendHot: 'hot · GPU', legendWarm: 'warm · RAM', legendCold: 'cold · Disk',
-      phase: { Pending: 'Pending', Running: 'Running', Suspending: 'Suspending', Suspended: 'Suspended', Waiting: 'Waiting for GPUs', Resuming: 'Resuming', Parking: 'Writing to disk', Disk: 'On disk', Restoring: 'Reading from disk', Failed: 'Failed' },
+      phase: { Pending: 'Pending', Running: 'Running', Suspending: 'Suspending', Suspended: 'Suspended', Waiting: 'Waiting for GPUs', Resuming: 'Resuming', Parking: 'Writing to disk', Disk: 'On disk', Restoring: 'Reading from disk', Exporting: 'Exporting', Exported: 'Exported', Failed: 'Failed' },
       wlOn: (node, gpus) => `${node}${gpus ? ' · GPU ' + gpus : ''}`, wlLast: (s, r) => `suspend ${s} s · resume ${r} s`,
       wlDisk: (p, r) => `to disk ${p} s · from disk ${r} s`, wlImage: i => `image ${i}`,
-      suspend: 'Suspend', resume: 'Resume', toDisk: 'To disk', wlSaving: 'Sending…',
-      msgWorkload: (w, st) => `${w}: ${st === 'Suspended' ? 'suspending' : st === 'Disk' ? 'writing to disk' : 'resuming'} requested.`,
+      suspend: 'Suspend', resume: 'Resume', toDisk: 'To disk', toExport: 'Export', wlSaving: 'Sending…',
+      msgWorkload: (w, st) => `${w}: ${st === 'Suspended' ? 'suspending' : st === 'Disk' ? 'writing to disk' : st === 'Exported' ? 'exporting' : 'resuming'} requested.`,
+      wlExport: (r, s) => `in the registry: ${r}${s ? ` (${s} s)` : ''}`, wlTaken: p => `continued by ${p}`, wlOpen: 'waiting for a pod with kybernate.io/migrate-from',
+      wlMigrated: f => `continues ${f}`,
+      sideProfile: 'Profile', profileIncomplete: m => `incomplete (${m}): shares no images`,
+      profileCpu: (c, n, t) => `${c}, ${n} CPUs${t ? `, ${t} with thermal_throttle` : ''}`,
+      profileSame: list => `same profile: ${list}`, profileAlone: 'no other node with this profile',
+      sideTransfers: 'Registry', transferPush: 'push', transferFetch: 'fetch', imageInRegistry: 'in the registry', imageFetched: 'from the registry',
+      fromRegistry: 'from the registry', builtHere: 'built here', stFetch: 'fetch, s',
       kpiTiers: 'workloads hot · warm · cold',
       sideTiers: 'Memory and disk', sideRam: 'Suspended in RAM', sideDisk: 'Images on disk', sideNoImages: 'No image on this node.',
       ofBudget: (u, b) => b ? `${u} of ${b}` : u, imageKept: 'kept',
@@ -92,7 +99,7 @@
       mNodes: 'Nodes', mPods: 'Pods', mStats: 'Demand and start times', mSettings: 'Settings', mTemplate: 'Pod template (read only)',
       colNode: 'Node', colImage: 'Image', colReplicas: 'Running', colStandby: 'Standby', colPlan: 'Plan', colStart: 'Next start',
       colPod: 'Pod', colRole: 'Role', colPhase: 'Phase', colGPUs: 'GPUs',
-      src: { Standby: 'from standby', Cache: 'from page cache', Disk: 'from disk', Build: 'after a build', Building: 'image being built', NoRoom: 'no room', Limit: 'at its limit', Unavailable: 'unavailable' },
+      src: { Standby: 'from standby', Cache: 'from page cache', Disk: 'from disk', Fetch: 'after a fetch', Build: 'after a build', Building: 'image being built', NoRoom: 'no room', Limit: 'at its limit', Unavailable: 'unavailable' },
       secs: s => `~${s} s`, gpusFree: n => `${n} GPUs free`, evicts: list => `ends ${list}`, fastest: 'fastest', cached: p => `${p} % in page cache`,
       aWake: 'Wake', aEndIdle: 'End idle replicas', aEnd: 'End', aBuild: 'Build here', aSave: 'Save',
       whyNoRight: 'Needs the role kybernate-editor', whyManaged: by => `Managed by ${by}`,
@@ -147,11 +154,18 @@
       cardLeased: 'An einen Kybernate-Workload geleast', legendLeased: 'Geleast',
       sideWorkloads: 'Workloads', sideNoWorkloads: 'Noch kein Kybernate-Workload. Pods mit der RuntimeClass kybernate erscheinen hier.',
       legendHot: 'hot · GPU', legendWarm: 'warm · RAM', legendCold: 'cold · Disk',
-      phase: { Pending: 'Wartet auf Start', Running: 'Läuft', Suspending: 'Wird ausgelagert', Suspended: 'Ausgelagert', Waiting: 'Wartet auf GPUs', Resuming: 'Wird fortgesetzt', Parking: 'Wird auf Disk geschrieben', Disk: 'Auf Disk', Restoring: 'Wird von Disk gelesen', Failed: 'Fehler' },
+      phase: { Pending: 'Wartet auf Start', Running: 'Läuft', Suspending: 'Wird ausgelagert', Suspended: 'Ausgelagert', Waiting: 'Wartet auf GPUs', Resuming: 'Wird fortgesetzt', Parking: 'Wird auf Disk geschrieben', Disk: 'Auf Disk', Restoring: 'Wird von Disk gelesen', Exporting: 'Wird exportiert', Exported: 'Exportiert', Failed: 'Fehler' },
       wlOn: (node, gpus) => `${node}${gpus ? ' · GPU ' + gpus : ''}`, wlLast: (s, r) => `auslagern ${s} s · fortsetzen ${r} s`,
       wlDisk: (p, r) => `auf Disk ${p} s · von Disk ${r} s`, wlImage: i => `Abbild ${i}`,
-      suspend: 'Auslagern', resume: 'Fortsetzen', toDisk: 'Auf Disk', wlSaving: 'Sendet …',
-      msgWorkload: (w, st) => `${w}: ${st === 'Suspended' ? 'Auslagern' : st === 'Disk' ? 'Schreiben auf Disk' : 'Fortsetzen'} angefordert.`,
+      suspend: 'Auslagern', resume: 'Fortsetzen', toDisk: 'Auf Disk', toExport: 'Exportieren', wlSaving: 'Sendet …',
+      msgWorkload: (w, st) => `${w}: ${st === 'Suspended' ? 'Auslagern' : st === 'Disk' ? 'Schreiben auf Disk' : st === 'Exported' ? 'Export' : 'Fortsetzen'} angefordert.`,
+      wlExport: (r, s) => `in der Registry: ${r}${s ? ` (${s} s)` : ''}`, wlTaken: p => `fortgesetzt von ${p}`, wlOpen: 'wartet auf einen Pod mit kybernate.io/migrate-from',
+      wlMigrated: f => `setzt ${f} fort`,
+      sideProfile: 'Profil', profileIncomplete: m => `unvollständig (${m}): teilt keine Abbilder`,
+      profileCpu: (c, n, t) => `${c}, ${n} CPUs${t ? `, ${t} mit thermal_throttle` : ''}`,
+      profileSame: list => `gleiches Profil: ${list}`, profileAlone: 'kein anderer Node mit diesem Profil',
+      sideTransfers: 'Registry', transferPush: 'Push', transferFetch: 'Holen', imageInRegistry: 'in der Registry', imageFetched: 'aus der Registry',
+      fromRegistry: 'aus der Registry', builtHere: 'hier gebaut', stFetch: 'Holen, s',
       kpiTiers: 'Workloads hot · warm · cold',
       sideTiers: 'Speicher und Disk', sideRam: 'Ausgelagert im RAM', sideDisk: 'Abbilder auf Disk', sideNoImages: 'Kein Abbild auf diesem Node.',
       ofBudget: (u, b) => b ? `${u} von ${b}` : u, imageKept: 'behalten',
@@ -189,7 +203,7 @@
       mNodes: 'Nodes', mPods: 'Pods', mStats: 'Bedarf und Startzeiten', mSettings: 'Einstellungen', mTemplate: 'Pod-Template (nur lesen)',
       colNode: 'Node', colImage: 'Abbild', colReplicas: 'Aktiv', colStandby: 'Bereitschaft', colPlan: 'Plan', colStart: 'Nächster Start',
       colPod: 'Pod', colRole: 'Rolle', colPhase: 'Phase', colGPUs: 'GPUs',
-      src: { Standby: 'aus Bereitschaft', Cache: 'aus Page-Cache', Disk: 'von Disk', Build: 'nach Build', Building: 'Abbild entsteht', NoRoom: 'kein Platz', Limit: 'am Limit', Unavailable: 'nicht verfügbar' },
+      src: { Standby: 'aus Bereitschaft', Cache: 'aus Page-Cache', Disk: 'von Disk', Fetch: 'nach dem Holen', Build: 'nach Build', Building: 'Abbild entsteht', NoRoom: 'kein Platz', Limit: 'am Limit', Unavailable: 'nicht verfügbar' },
       secs: s => `~${s} s`, gpusFree: n => `${n} GPUs frei`, evicts: list => `beendet ${list}`, fastest: 'am schnellsten', cached: p => `${p} % im Page-Cache`,
       aWake: 'Aufwecken', aEndIdle: 'Untätige beenden', aEnd: 'Beenden', aBuild: 'Hier bauen', aSave: 'Speichern',
       whyNoRight: 'Erfordert die Rolle kybernate-editor', whyManaged: by => `Verwaltet von ${by}`,
@@ -647,16 +661,46 @@
       </dl>`;
     }
     const images = [...(node.status.images || [])].sort((a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0));
-    if (!images.length) return h + `<p class="side-empty">${esc(t('sideNoImages'))}</p>`;
+    if (!images.length) return h + `<p class="side-empty">${esc(t('sideNoImages'))}</p>` + renderProfile(node);
     for (const img of images) {
       const parts = [img.container, `${img.gpuCount} GPU`, gb(img.sizeBytes || 0)];
       if (img.kept) parts.push(t('imageKept'));
       if (img.sizeBytes && img.cachedBytes) parts.push(t('imageCached', Math.min(100, Math.round(100 * img.cachedBytes / img.sizeBytes))));
       const meta = [];
       if (img.owner) meta.push(t('imageOwner', img.owner.kind, img.owner.name));
+      if (img.registry) meta.push(img.registry.fetched ? t('imageFetched') : t('imageInRegistry'));
       if (img.creationTime) meta.push(ago(img.creationTime));
       h += `<div class="pcard"><b>${esc(img.namespace + '/' + img.pod)}</b>
         <small>${esc(parts.join(' · '))}</small>${meta.length ? `<small>${esc(meta.join(' · '))}</small>` : ''}</div>`;
+    }
+    return h + renderProfile(node);
+  }
+
+  // The profile of a node, the other nodes that share it, and the recent
+  // pushes to and fetches from the registry.
+  function renderProfile(node) {
+    const p = node.status && node.status.profile;
+    if (!p) return '';
+    let h = `<h4>${esc(t('sideProfile'))}</h4><dl class="info">
+      <dt>Hash</dt><dd class="mono">${esc(p.hash)}</dd>`;
+    if (!p.complete) h += `<dt></dt><dd>${esc(t('profileIncomplete', (p.missing || []).join(', ')))}</dd>`;
+    h += `<dt>Kernel</dt><dd class="mono">${esc(p.kernel || '–')}</dd>
+      <dt>Driver</dt><dd class="mono">${esc(p.driver || '–')}</dd>
+      <dt>GPU</dt><dd class="mono">${esc((p.gpuChips || []).join(', ') || '–')}</dd>
+      <dt>CPU</dt><dd>${esc(t('profileCpu', p.cpu || '–', p.cpus || 0, p.thermalThrottleCPUs || 0))}</dd></dl>`;
+    const same = state.nodes.filter(n => n.name !== node.name && n.status && n.status.profile && n.status.profile.hash === p.hash).map(n => n.name);
+    if (p.complete) h += `<p class="md-note">${esc(same.length ? t('profileSame', same.join(', ')) : t('profileAlone'))}</p>`;
+    const ts = (node.status.transfers || []).slice(0, 5);
+    if (!ts.length) return h;
+    h += `<h4>${esc(t('sideTransfers'))}</h4>`;
+    for (const tr of ts) {
+      const cls = tr.phase === 'Succeeded' ? 'ready' : tr.phase === 'Failed' ? 'failed' : 'busy';
+      const what = [tr.direction === 'Push' ? t('transferPush') : t('transferFetch')];
+      if (tr.bytes) what.push(gb(tr.bytes));
+      if (tr.seconds) what.push(`${tr.seconds} s`);
+      if (tr.time) what.push(ago(tr.time));
+      h += `<div class="pcard"><b>${esc(tr.namespace + '/' + tr.pod)}</b><span class="state ${cls}">${esc(tr.phase)}</span>
+        <small class="mono">${esc(tr.reference)}</small><small>${esc(what.join(' · '))}</small>${tr.message ? `<small>${esc(tr.message)}</small>` : ''}</div>`;
     }
     return h;
   }
@@ -716,7 +760,7 @@
     return h;
   }
 
-  const PHASE_CLASS = { Running: 'ready', Suspended: 'ram', Waiting: 'busy', Suspending: 'busy', Resuming: 'busy', Parking: 'busy', Disk: 'disk', Restoring: 'busy', Pending: 'busy', Failed: 'failed' };
+  const PHASE_CLASS = { Running: 'ready', Suspended: 'ram', Waiting: 'busy', Suspending: 'busy', Resuming: 'busy', Parking: 'busy', Disk: 'disk', Restoring: 'busy', Exporting: 'busy', Exported: 'disk', Pending: 'busy', Failed: 'failed' };
   const PHASE_COLOR = { ready: '#d64f2d', ram: '#f0913f', disk: '#6f7bb8', busy: '#f0913f', failed: '#a93a1e' };
 
   // All Kybernate workloads, as the models in the dashboard draft: the colour
@@ -740,8 +784,11 @@
       const actions = [];
       if (canSuspend) {
         if (st.phase === 'Running') actions.push(btn('Suspended', 'suspend'));
-        if ((st.phase === 'Suspended' || st.phase === 'Waiting' || st.phase === 'Failed' || st.phase === 'Disk') && w.spec.state !== 'Running') actions.push(btn('Running', 'resume'));
+        const open = st.phase === 'Exported' && !(st.export && st.export.takenBy);
+        if ((st.phase === 'Suspended' || st.phase === 'Waiting' || st.phase === 'Failed' || st.phase === 'Disk' || open) && w.spec.state !== 'Running') actions.push(btn('Running', 'resume'));
         if (diskTier && (st.phase === 'Running' || st.phase === 'Suspended') && w.spec.state !== 'Disk') actions.push(btn('Disk', 'toDisk'));
+        const shares = !!(node && node.status && node.status.profile && node.status.profile.complete);
+        if (diskTier && shares && (st.phase === 'Running' || st.phase === 'Suspended' || st.phase === 'Disk') && w.spec.state !== 'Exported') actions.push(btn('Exported', 'toExport'));
       }
       const action = busy ? btn('', 'wlSaving').replace(/data-state="[^"]*"/, '') : actions.join('');
       h += `<div class="mcard${st.nodeName === state.sel ? ' hl' : ''}" data-wl-node="${esc(st.nodeName || '')}">
@@ -750,6 +797,8 @@
         ${st.lastSuspendSeconds || st.lastResumeSeconds ? `<div class="mcard-meta">${esc(t('wlLast', st.lastSuspendSeconds || '–', st.lastResumeSeconds || '–'))}</div>` : ''}
         ${st.lastParkSeconds || st.lastRestoreSeconds ? `<div class="mcard-meta">${esc(t('wlDisk', st.lastParkSeconds || '–', st.lastRestoreSeconds || '–'))}</div>` : ''}
         ${st.image ? `<div class="mcard-meta">${esc(t('wlImage', st.image))}</div>` : ''}
+        ${st.migratedFrom ? `<div class="mcard-meta">${esc(t('wlMigrated', st.migratedFrom))}</div>` : ''}
+        ${st.export && st.phase === 'Exported' ? `<div class="mcard-meta mono">${esc(t('wlExport', st.export.reference, st.export.seconds))}</div><div class="mcard-meta">${esc(st.export.takenBy ? t('wlTaken', st.export.takenBy) : t('wlOpen'))}</div>` : ''}
         ${st.message ? `<div class="mcard-msg">${esc(st.message)}</div>` : ''}
         ${action ? `<div class="mcard-actions">${action}</div>` : ''}
       </div>`;
@@ -888,7 +937,7 @@
       const plan = n.plan || {};
       return `<tr>
         <td><b>${esc(n.name)}</b><small><span class="state ${MODEL_CLASS[n.phase] || 'busy'}">${esc((t('modelPhase')[n.phase]) || n.phase || '–')}</span></small>${n.message ? `<small>${esc(n.message)}</small>` : ''}</td>
-        <td class="mono">${esc(n.image || '–')}<small>${esc(n.image ? imageInfo(n.name, m.namespace, n.image) : '')}</small></td>
+        <td class="mono">${esc(n.image || '–')}<small>${esc(n.image ? imageInfo(n.name, m.namespace, n.image) : '')}</small>${n.imageSource ? `<small>${esc(n.imageSource === 'Registry' ? t('fromRegistry') : t('builtHere'))}</small>` : ''}</td>
         <td>${n.replicas || 0}</td><td>${n.standbys || 0}</td>
         <td>${plan.standby || 0}${plan.cacheImage ? ` <small>${esc(t('mdCache'))}</small>` : ''}${plan.reason ? `<small>${esc(plan.reason)}</small>` : ''}</td>
         <td>${start} ${build}</td>
@@ -932,7 +981,7 @@
     $('md-stats').innerHTML = `<div class="stats-grid">
         ${stat(fmtSec(s.requestRate), t('stRate'))}${stat(fmtSec(s.demandRate), t('stDemand'))}
         ${stat(fmtSec(s.standbySeconds), t('stStandby'))}${stat(fmtSec(s.cachedImageSeconds), t('stCache'))}
-        ${stat(fmtSec(s.imageSeconds), t('stDisk'))}${stat(fmtSec(s.buildSeconds), t('stBuild'))}
+        ${stat(fmtSec(s.imageSeconds), t('stDisk'))}${stat(fmtSec(s.buildSeconds), t('stBuild'))}${s.fetchSeconds ? stat(fmtSec(s.fetchSeconds), t('stFetch')) : ''}
       </div>
       ${week ? `<p class="md-note">${esc(t('week'))}</p>${week}` : ''}
       ${perNode ? `<p class="md-note">${esc(t('perNode'))}</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(t('colNode'))}</th><th>${esc(t('src').Standby)}</th><th>${esc(t('src').Cache)}</th><th>${esc(t('src').Disk)}</th><th>Build</th></tr></thead><tbody>${perNode}</tbody></table></div>` : ''}`;

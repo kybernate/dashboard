@@ -37,9 +37,9 @@ var Models = schema.GroupVersionResource{Group: "kybernate.io", Version: "v1alph
 // GPUWorkloads is the resource of the GPUWorkload custom resources.
 var GPUWorkloads = schema.GroupVersionResource{Group: "kybernate.io", Version: "v1alpha1", Resource: "gpuworkloads"}
 
-// ErrInvalidState is returned for a workload state other than Running or
-// Suspended.
-var ErrInvalidState = errors.New("the state must be Running or Suspended")
+// ErrInvalidState is returned for a workload state other than Running,
+// Suspended, Disk or Exported.
+var ErrInvalidState = errors.New("the state must be Running, Suspended, Disk or Exported")
 
 // Errors returned by the client. Other errors come from the API server.
 var (
@@ -279,10 +279,10 @@ func (c *Client) WatchGPUWorkloads(ctx context.Context, token string) (watch.Int
 	return w, nil
 }
 
-// SetWorkloadState suspends a workload into host memory, writes it to disk
-// or resumes it, through spec.state.
+// SetWorkloadState suspends a workload into host memory, writes it to disk,
+// exports it to the registry or resumes it, through spec.state.
 func (c *Client) SetWorkloadState(ctx context.Context, token, namespace, name, state string) error {
-	if state != "Running" && state != "Suspended" && state != "Disk" {
+	if state != "Running" && state != "Suspended" && state != "Disk" && state != "Exported" {
 		return ErrInvalidState
 	}
 	dyn, err := c.dynamicFor(token)
