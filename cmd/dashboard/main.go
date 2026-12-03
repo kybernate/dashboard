@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,12 +13,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/kybernate/dashboard/internal/auth"
 	"github.com/kybernate/dashboard/internal/kube"
 	"github.com/kybernate/dashboard/internal/server"
 	"github.com/kybernate/dashboard/internal/version"
@@ -33,6 +37,20 @@ type options struct {
 	caFile      string
 	kubeconfig  string
 	clusterName string
+
+	auth              string
+	sessionSecretFile string
+	oidcIssuer        string
+	oidcClientID      string
+	oidcSecretFile    string
+	oidcRedirect      string
+	oidcScopes        string
+	oidcCAFile        string
+	proxyUser         string
+	proxyGroups       string
+	proxyTrusted      string
+	proxySecretFile   string
+	proxyTokenFile    string
 }
 
 func main() {
@@ -42,6 +60,19 @@ func main() {
 	flag.StringVar(&o.caFile, "api-ca-file", defaultCAFile, "CA bundle to verify the API server with")
 	flag.StringVar(&o.kubeconfig, "kubeconfig", "", "take the API server address and CA from this kubeconfig instead, for development; its credentials are not used")
 	flag.StringVar(&o.clusterName, "cluster-name", "", "name of the cluster shown in the dashboard")
+	flag.StringVar(&o.auth, "auth", "token", "sign-in methods, comma-separated: token, oidc, proxy")
+	flag.StringVar(&o.sessionSecretFile, "session-secret-file", "", "file with at least 32 random bytes that encrypt OIDC sessions")
+	flag.StringVar(&o.oidcIssuer, "oidc-issuer-url", "", "issuer URL of the OIDC provider; the API server must trust the same issuer")
+	flag.StringVar(&o.oidcClientID, "oidc-client-id", "", "client ID of the dashboard at the OIDC provider")
+	flag.StringVar(&o.oidcSecretFile, "oidc-client-secret-file", "", "file with the client secret of the dashboard")
+	flag.StringVar(&o.oidcRedirect, "oidc-redirect-url", "", "the dashboard's /api/oidc/callback as the browser reaches it")
+	flag.StringVar(&o.oidcScopes, "oidc-scopes", "profile,email,groups,offline_access", "scopes besides openid, comma-separated")
+	flag.StringVar(&o.oidcCAFile, "oidc-ca-file", "", "CA bundle of the OIDC provider, if not a public one")
+	flag.StringVar(&o.proxyUser, "proxy-user-header", "X-Forwarded-User", "header with the user name set by the authenticating proxy")
+	flag.StringVar(&o.proxyGroups, "proxy-groups-header", "X-Forwarded-Groups", "header with the comma-separated groups set by the proxy")
+	flag.StringVar(&o.proxyTrusted, "proxy-trusted-cidrs", "", "networks the proxy sends from, comma-separated")
+	flag.StringVar(&o.proxySecretFile, "proxy-secret-file", "", "file with a secret the proxy sends in X-Kybernate-Proxy-Secret")
+	flag.StringVar(&o.proxyTokenFile, "proxy-token-file", "/var/run/secrets/kubernetes.io/serviceaccount/token", "token of the dashboard's ServiceAccount that impersonates the users of the proxy")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 
@@ -61,12 +92,16 @@ func run(log *slog.Logger, o options) error {
 	if err != nil {
 		return err
 	}
+	cluster := kube.New(cfg, "kybernate-dashboard/"+version.Version)
 	s := &server.Server{
-		Cluster:     kube.New(cfg, "kybernate-dashboard/"+version.Version),
+		Cluster:     cluster,
 		ClusterName: o.clusterName,
 		Static:      web.FS,
 		Version:     version.Version,
 		Log:         log,
+	}
+	if err := configureAuth(s, cluster, o); err != nil {
+		return err
 	}
 	// Event streams run until the client leaves. Cancelling the base context
 	// ends them, so that a shutdown does not wait for them.
@@ -118,4 +153,90 @@ func apiConfig(o options) (*rest.Config, error) {
 		host = "https://" + net.JoinHostPort(h, p)
 	}
 	return &rest.Config{Host: host, TLSClientConfig: rest.TLSClientConfig{CAFile: o.caFile}}, nil
+}
+
+// configureAuth turns on the sign-in methods of --auth.
+func configureAuth(s *server.Server, cluster *kube.Client, o options) error {
+	methods := map[string]bool{}
+	for _, m := range strings.Split(o.auth, ",") {
+		switch m = strings.TrimSpace(m); m {
+		case "token", "oidc", "proxy":
+			methods[m] = true
+		case "":
+		default:
+			return fmt.Errorf("unknown sign-in method %q in --auth", m)
+		}
+	}
+	token := methods["token"]
+	s.TokenLogin = &token
+	if methods["oidc"] {
+		secret, err := readSecret(o.sessionSecretFile, "--session-secret-file")
+		if err != nil {
+			return err
+		}
+		if s.Sealer, err = auth.NewSealer([]byte(secret)); err != nil {
+			return err
+		}
+		clientSecret, err := readSecret(o.oidcSecretFile, "--oidc-client-secret-file")
+		if err != nil {
+			return err
+		}
+		if o.oidcIssuer == "" || o.oidcClientID == "" || o.oidcRedirect == "" {
+			return errors.New("OIDC needs --oidc-issuer-url, --oidc-client-id and --oidc-redirect-url")
+		}
+		oc := &auth.OIDC{IssuerURL: o.oidcIssuer, ClientID: o.oidcClientID, ClientSecret: clientSecret, RedirectURL: o.oidcRedirect,
+			Scopes: strings.Split(o.oidcScopes, ",")}
+		if o.oidcCAFile != "" {
+			pem, err := os.ReadFile(o.oidcCAFile)
+			if err != nil {
+				return err
+			}
+			pool := x509.NewCertPool()
+			if !pool.AppendCertsFromPEM(pem) {
+				return fmt.Errorf("no certificate in %s", o.oidcCAFile)
+			}
+			oc.HTTPClient = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := oc.Init(ctx); err != nil {
+			return err
+		}
+		s.OIDC = oc
+	}
+	if methods["proxy"] {
+		trusted, err := auth.ParseCIDRs(o.proxyTrusted)
+		if err != nil {
+			return err
+		}
+		p := &auth.Proxy{UserHeader: o.proxyUser, GroupsHeader: o.proxyGroups, Trusted: trusted}
+		if o.proxySecretFile != "" {
+			if p.Secret, err = readSecret(o.proxySecretFile, "--proxy-secret-file"); err != nil {
+				return err
+			}
+		}
+		if err := p.Validate(); err != nil {
+			return err
+		}
+		if _, err := os.Stat(o.proxyTokenFile); err != nil {
+			return fmt.Errorf("the proxy needs the dashboard's ServiceAccount token: %w", err)
+		}
+		cluster.ImpersonatorTokenFile = o.proxyTokenFile
+		s.Proxy = p
+	}
+	if !token && s.OIDC == nil && s.Proxy == nil {
+		return errors.New("no sign-in method is turned on")
+	}
+	return nil
+}
+
+func readSecret(file, flagName string) (string, error) {
+	if file == "" {
+		return "", fmt.Errorf("%s is required", flagName)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
 }

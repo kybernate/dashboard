@@ -82,6 +82,68 @@ kubectl -n kybernate-system create token gpu-admin --duration=8h
 
 For read-only access, bind `kybernate-viewer` instead. Any other token the API server accepts works as well, for example the token of a user from a static token file.
 
+## 4. Sign in through OIDC (optional)
+
+The dashboard can sign users in with the identity provider of your organisation, for example Keycloak, Dex, Entra ID or Google. It then hands the user's ID token to the API server, which must trust the same issuer:
+
+1. **Register the dashboard as a client** at the provider, with the redirect URL `https://<dashboard>/api/oidc/callback` and the scopes `openid profile email groups offline_access` (`offline_access` gives refresh tokens, so users stay signed in).
+2. **Let the API server trust the provider.** With K3s, on every server node in `/etc/rancher/k3s/config.yaml`, then restart K3s one server after the other:
+
+   ```yaml
+   kube-apiserver-arg:
+     - oidc-issuer-url=https://login.example.com
+     - oidc-client-id=kybernate-dashboard
+     - oidc-username-claim=email
+     - oidc-groups-claim=groups
+     - oidc-username-prefix=oidc:
+     - oidc-groups-prefix=oidc:
+     # - oidc-ca-file=/etc/rancher/k3s/oidc-ca.crt   # for a provider with a private CA
+   ```
+
+   Other distributions set the same `kube-apiserver` flags, or a structured `AuthenticationConfiguration`.
+3. **Grant roles** to the users or groups of the provider, with the prefix:
+
+   ```bash
+   kubectl create clusterrolebinding oidc-gpu-editors --clusterrole=kybernate-editor --group=oidc:gpu-editors
+   ```
+
+4. **Turn it on in the chart:**
+
+   ```bash
+   kubectl -n kybernate-system create secret generic dashboard-oidc --from-literal=client-secret=<secret>
+   ```
+
+   ```yaml
+   auth:
+     token: true                     # keep the token sign-in as well, or turn it off
+     oidc:
+       enabled: true
+       issuerURL: https://login.example.com
+       clientID: kybernate-dashboard
+       clientSecretName: dashboard-oidc
+       redirectURL: https://dashboard.example.com/api/oidc/callback
+       # caConfigMap: oidc-ca        # ConfigMap with ca.crt for a private CA
+   ```
+
+The sign-in page then shows *Sign in with your organisation*. The tokens of a session live encrypted in HttpOnly cookies; the key comes from the Secret `<release>-dashboard-session`, which the chart creates once and keeps. A session lasts up to 12 hours, and the dashboard renews expired ID tokens with the refresh token.
+
+## 5. Behind an authenticating proxy (optional)
+
+If a proxy such as oauth2-proxy signs users in before they reach the dashboard, the dashboard can take the user from its headers and act for them through Kubernetes impersonation:
+
+```yaml
+auth:
+  token: false
+  proxy:
+    enabled: true
+    userHeader: X-Forwarded-User      # oauth2-proxy: --pass-user-headers
+    groupsHeader: X-Forwarded-Groups
+    trustedCIDRs: [10.42.0.0/16]       # where the proxy runs, for example its pod network
+    secretName: dashboard-proxy        # optional: the proxy sends the key secret in X-Kybernate-Proxy-Secret
+```
+
+The chart then gives the dashboard a ServiceAccount that may impersonate every user and group. **Whoever can send the headers to the dashboard can act as anyone**, so the dashboard accepts them only from `trustedCIDRs` or with the shared secret, and the chart refuses to install without either. Make sure only the proxy reaches the dashboard, for example with a NetworkPolicy, and do not expose the dashboard's Service directly. The dashboard never impersonates the group `system:masters`.
+
 ## Using the dashboard
 
 | Area | Content |
@@ -91,6 +153,7 @@ For read-only access, bind `kybernate-viewer` instead. Any other token the API s
 | **Topology and matrix** | How the GPUs are connected: NVLink, PCIe switch, CPU host bridge or across CPU sockets. The matrix follows `nvidia-smi topo -m`. |
 | **GPU cards** | Model, VRAM, the pod holding the GPU or the Kybernate workload that leased it, and the switch to reserve it. A GPU held by a pod can be reserved as well; it joins the pool once the pod has ended. |
 | **Problems** | Above the topology, with a hint how to fix them: the node agent has not reported or its inventory is older than 3 minutes, the inventory failed, another device plugin such as NVIDIA's serves `nvidia.com/gpu` on the node, the CDI specification lacks GPUs, or a GPU has MIG enabled. They come from the conditions of the `GPUNode`. |
+| **Models** | The tab *Models* lists every model of Kybernate's gateway with its temperature, replicas, standbys and queue, also at zero replicas. Its details show per node the image and how the next replica would start there and how fast, the fastest node marked; the pods; the settings; the demand over the week and the start times per node; and the pod template. Editors wake a model, end a replica or all idle ones, build the image on a node and change `minReplicas`, `maxReplicas`, `minStandby`, `maxStandby` and the nodes. Models and GPU nodes managed by Argo CD or Flux, or marked with the annotation `kybernate.io/read-only: "true"`, are read-only; actions stay possible. |
 | **Side panel** | Driver, CUDA version, age of the inventory, state of the node agent, the device plugin and CDI, the pods holding GPUs of the node, the host memory of suspended workloads and the images on disk with the node's budgets, if the node runs the disk tier: as bars of the node's host memory and of the file system of the images, Kybernate's part, other use and free space, with the budget as a mark, and every image with its size, its share in the page cache, its owner such as a model and its age, and every Kybernate workload: its phase, node, GPUs, isolation, image and the duration of its last transitions. Red means hot, on its GPUs; orange means warm, in host memory; blue means cold, on the node's disk. Editors suspend a workload, write it to disk and resume it with its buttons. |
 
 The dashboard watches the `GPUNode` resources with the user's token and shows every change within a second, through server-sent events. If a proxy does not let the event stream through, it falls back to refreshing every 5 seconds. Behind an Ingress, the stream needs proxy buffering to be off; the dashboard sends `X-Accel-Buffering: no` for NGINX.

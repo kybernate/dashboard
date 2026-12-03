@@ -255,3 +255,96 @@ func TestGPUNodeTiersAndImages(t *testing.T) {
 		t.Fatalf("images = %+v", img)
 	}
 }
+
+func model(ns, name string, labels map[string]any) *unstructured.Unstructured {
+	meta := map[string]any{"namespace": ns, "name": name, "resourceVersion": "1"}
+	if labels != nil {
+		meta["labels"] = labels
+	}
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "kybernate.io/v1alpha1", "kind": "Model", "metadata": meta,
+		"spec": map[string]any{"maxReplicas": int64(2), "placement": map[string]any{"images": "OnDemand", "nodeNames": []any{"gpu-01"}}},
+	}}
+}
+
+func TestModelAction(t *testing.T) {
+	c := fakeClient(model("ml", "qwen", nil))
+	ctx := context.Background()
+	if err := c.ModelAction(ctx, "token", "ml", "qwen", "wake", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ModelAction(ctx, "token", "ml", "qwen", "end-replica", "qwen-abcde"); err != nil {
+		t.Fatal(err)
+	}
+	dyn, _ := c.dynamicFor("token")
+	obj, err := dyn.Resource(Models).Namespace("ml").Get(ctx, "qwen", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ann := obj.GetAnnotations()
+	if ann["kybernate.io/wake"] == "" || ann["kybernate.io/end-replica"] != "qwen-abcde" {
+		t.Fatalf("annotations %v", ann)
+	}
+	if err := c.ModelAction(ctx, "token", "ml", "qwen", "explode", ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown action: %v", err)
+	}
+	if err := c.ModelAction(ctx, "token", "ml", "qwen", "build", ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("build without a node: %v", err)
+	}
+}
+
+func TestChangeModel(t *testing.T) {
+	c := fakeClient(model("ml", "qwen", nil), model("ml", "gitops", map[string]any{"argocd.argoproj.io/instance": "models"}))
+	ctx := context.Background()
+	one, three := int32(1), int32(3)
+	nodes := []string{"gpu-02", "gpu-01", "gpu-02", ""}
+	m, err := c.ChangeModel(ctx, "token", "ml", "qwen", ModelChange{MinReplicas: &one, MaxStandby: &three, NodeNames: &nodes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Spec.MinReplicas != 1 || m.Spec.MaxStandby != 3 || m.Spec.MaxReplicas != 2 ||
+		!slices.Equal(m.Spec.Placement.NodeNames, []string{"gpu-01", "gpu-02"}) || m.Spec.Placement.Images != "OnDemand" {
+		t.Fatalf("changed model %+v", m.Spec)
+	}
+	if _, err := c.ChangeModel(ctx, "token", "ml", "gitops", ModelChange{MinReplicas: &one}); !errors.Is(err, ErrManaged) {
+		t.Fatalf("GitOps model: %v", err)
+	}
+	minus := int32(-1)
+	if _, err := c.ChangeModel(ctx, "token", "ml", "qwen", ModelChange{MinStandby: &minus}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("negative: %v", err)
+	}
+	if _, err := c.ChangeModel(ctx, "token", "ml", "qwen", ModelChange{}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty change: %v", err)
+	}
+}
+
+func TestManagedBy(t *testing.T) {
+	for _, tc := range []struct {
+		obj  *unstructured.Unstructured
+		want string
+	}{
+		{model("ml", "a", nil), ""},
+		{model("ml", "b", map[string]any{"kustomize.toolkit.fluxcd.io/name": "apps"}), "Flux"},
+		{model("ml", "c", map[string]any{"argocd.argoproj.io/instance": "x"}), "Argo CD"},
+	} {
+		if got := managedBy(tc.obj); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.obj.GetName(), got, tc.want)
+		}
+	}
+	m := model("ml", "d", nil)
+	m.SetManagedFields([]metav1.ManagedFieldsEntry{{Manager: "argocd-controller", FieldsV1: metav1.NewFieldsV1(`{"f:spec":{"f:maxReplicas":{}}}`)}})
+	if got := managedBy(m); got != "Argo CD" {
+		t.Fatalf("managed fields: %q", got)
+	}
+	m.SetManagedFields([]metav1.ManagedFieldsEntry{{Manager: "kubectl", FieldsV1: metav1.NewFieldsV1(`{"f:spec":{}}`)}})
+	m.SetAnnotations(map[string]string{"kybernate.io/read-only": "true"})
+	if got := managedBy(m); got == "" {
+		t.Fatal("the read-only annotation was ignored")
+	}
+	n := gpuNode("node-a", nil, "GPU-a0")
+	n.SetLabels(map[string]string{"helm.toolkit.fluxcd.io/name": "kybernate"})
+	c := fakeClient(n)
+	if _, err := c.SetReservation(context.Background(), "token", "node-a", "GPU-a0", true); !errors.Is(err, ErrManaged) {
+		t.Fatalf("reserving on a GitOps node: %v", err)
+	}
+}

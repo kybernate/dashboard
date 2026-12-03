@@ -13,7 +13,7 @@
   /* ---------- Language ---------- */
   const I18N = {
     en: {
-      signIn: 'Sign in', signOut: 'Sign out', token: 'Token',
+      signIn: 'Sign in', signOut: 'Sign out', token: 'Token', signInSSO: 'Sign in with your organisation', orToken: 'or with a Kubernetes token',
       signInIntro: 'Enter a Kubernetes bearer token. The dashboard acts with this token, so Kubernetes RBAC decides what you can see and change.',
       tokenHow: 'How do I get a token?',
       tokenHowText: 'Create a ServiceAccount with access to the GPU inventory and request a token for it:',
@@ -85,13 +85,32 @@
       mdOthers: list => `also on ${list}`, mdOn: (r, s) => `${r} running, ${s} standby`,
       mdCache: 'image cached', mdLast: (src, sec, node) => `last start ${src === 'Standby' ? 'from standby' : 'from image'}${node ? ' on ' + node : ''} in ${sec} s`,
       mdEvicted: e => `ended for it: ${e}`, mdDemand: d => `${d} demand events per hour`,
+      modeNodes: 'Nodes', modeModels: 'Models', viewSwitch: 'View',
+      mSearch: 'Filter models', mAllNs: 'All namespaces', mNone: 'No models.', mSelect: 'Select a model on the left.',
+      mSummary: (r, s, q) => `${r} running · ${s} standby${q ? ` · ${q} waiting` : ''}`,
+      temp: { hot: 'hot', warm: 'warm', cold: 'cold', none: 'no image' },
+      mNodes: 'Nodes', mPods: 'Pods', mStats: 'Demand and start times', mSettings: 'Settings', mTemplate: 'Pod template (read only)',
+      colNode: 'Node', colImage: 'Image', colReplicas: 'Running', colStandby: 'Standby', colPlan: 'Plan', colStart: 'Next start',
+      colPod: 'Pod', colRole: 'Role', colPhase: 'Phase', colGPUs: 'GPUs',
+      src: { Standby: 'from standby', Cache: 'from page cache', Disk: 'from disk', Build: 'after a build', Building: 'image being built', NoRoom: 'no room', Limit: 'at its limit', Unavailable: 'unavailable' },
+      secs: s => `~${s} s`, gpusFree: n => `${n} GPUs free`, evicts: list => `ends ${list}`, fastest: 'fastest', cached: p => `${p} % in page cache`,
+      aWake: 'Wake', aEndIdle: 'End idle replicas', aEnd: 'End', aBuild: 'Build here', aSave: 'Save',
+      whyNoRight: 'Needs the role kybernate-editor', whyManaged: by => `Managed by ${by}`,
+      managed: by => `Managed by ${by}: change the settings there. Actions stay possible.`,
+      lastAction: (kind, ok, msg) => `Last action ${kind}: ${ok ? 'done' : 'refused'}. ${msg}`,
+      sent: a => `Sent: ${a}. The gateway carries it out.`, saved: 'Saved.', failed: e => `Failed: ${e}`,
+      fMinReplicas: 'Min. replicas', fMaxReplicas: 'Max. replicas', fMinStandby: 'Min. standby', fMaxStandby: 'Max. standby', fNodes: 'Nodes of the placement',
+      fNodesAll: 'none selected: every node whose pool fits',
+      stRate: 'requests per second', stDemand: 'demand events per hour', stStandby: 'start from standby, s', stCache: 'start from page cache, s',
+      stDisk: 'start from disk, s', stBuild: 'build, s', week: 'Demand over the week (UTC, Monday first)', perNode: 'Start times per node, s',
+      days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], openModel: 'Open in the model view',
       emptyTitle: 'No GPU nodes yet',
       emptyText: 'Kybernate’s node agent creates a GPUNode for every node labelled <code>nvidia.com/gpu.present=true</code>. Check that Kybernate is installed and the agent runs: <code>kubectl -n kybernate-system get pods</code>.',
       noAccess: 'No access to the GPU inventory', notInstalled: 'Kybernate is not installed',
       topoLabel: n => `Topology of ${n}`, matrixLabel: 'GPU connection matrix',
     },
     de: {
-      signIn: 'Anmelden', signOut: 'Abmelden', token: 'Token',
+      signIn: 'Anmelden', signOut: 'Abmelden', token: 'Token', signInSSO: 'Mit deiner Organisation anmelden', orToken: 'oder mit einem Kubernetes-Token',
       signInIntro: 'Gib einen Kubernetes-Bearer-Token ein. Das Dashboard handelt mit diesem Token, Kubernetes-RBAC entscheidet also, was du sehen und ändern darfst.',
       tokenHow: 'Wie bekomme ich einen Token?',
       tokenHowText: 'Lege einen ServiceAccount mit Zugriff auf das GPU-Inventar an und fordere einen Token dafür an:',
@@ -163,6 +182,25 @@
       mdOthers: list => `auch auf ${list}`, mdOn: (r, s) => `${r} aktiv, ${s} in Bereitschaft`,
       mdCache: 'Abbild im Page-Cache', mdLast: (src, sec, node) => `letzter Start ${src === 'Standby' ? 'aus der Bereitschaft' : 'aus dem Abbild'}${node ? ' auf ' + node : ''} in ${sec} s`,
       mdEvicted: e => `dafür beendet: ${e}`, mdDemand: d => `${d} Bedarfsereignisse pro Stunde`,
+      modeNodes: 'Nodes', modeModels: 'Modelle', viewSwitch: 'Ansicht',
+      mSearch: 'Modelle filtern', mAllNs: 'Alle Namespaces', mNone: 'Keine Modelle.', mSelect: 'Wähle links ein Modell.',
+      mSummary: (r, s, q) => `${r} aktiv · ${s} in Bereitschaft${q ? ` · ${q} wartend` : ''}`,
+      temp: { hot: 'aktiv', warm: 'bereit im RAM', cold: 'auf Disk', none: 'ohne Abbild' },
+      mNodes: 'Nodes', mPods: 'Pods', mStats: 'Bedarf und Startzeiten', mSettings: 'Einstellungen', mTemplate: 'Pod-Template (nur lesen)',
+      colNode: 'Node', colImage: 'Abbild', colReplicas: 'Aktiv', colStandby: 'Bereitschaft', colPlan: 'Plan', colStart: 'Nächster Start',
+      colPod: 'Pod', colRole: 'Rolle', colPhase: 'Phase', colGPUs: 'GPUs',
+      src: { Standby: 'aus Bereitschaft', Cache: 'aus Page-Cache', Disk: 'von Disk', Build: 'nach Build', Building: 'Abbild entsteht', NoRoom: 'kein Platz', Limit: 'am Limit', Unavailable: 'nicht verfügbar' },
+      secs: s => `~${s} s`, gpusFree: n => `${n} GPUs frei`, evicts: list => `beendet ${list}`, fastest: 'am schnellsten', cached: p => `${p} % im Page-Cache`,
+      aWake: 'Aufwecken', aEndIdle: 'Untätige beenden', aEnd: 'Beenden', aBuild: 'Hier bauen', aSave: 'Speichern',
+      whyNoRight: 'Erfordert die Rolle kybernate-editor', whyManaged: by => `Verwaltet von ${by}`,
+      managed: by => `Verwaltet von ${by}: Einstellungen dort ändern. Aktionen bleiben möglich.`,
+      lastAction: (kind, ok, msg) => `Letzte Aktion ${kind}: ${ok ? 'ausgeführt' : 'abgelehnt'}. ${msg}`,
+      sent: a => `Gesendet: ${a}. Das Gateway führt es aus.`, saved: 'Gespeichert.', failed: e => `Fehlgeschlagen: ${e}`,
+      fMinReplicas: 'Min. Repliken', fMaxReplicas: 'Max. Repliken', fMinStandby: 'Min. Bereitschaft', fMaxStandby: 'Max. Bereitschaft', fNodes: 'Nodes der Platzierung',
+      fNodesAll: 'keiner gewählt: jeder Node mit passendem Pool',
+      stRate: 'Anfragen pro Sekunde', stDemand: 'Bedarfsereignisse pro Stunde', stStandby: 'Start aus Bereitschaft, s', stCache: 'Start aus Page-Cache, s',
+      stDisk: 'Start von Disk, s', stBuild: 'Build, s', week: 'Bedarf über die Woche (UTC, ab Montag)', perNode: 'Startzeiten pro Node, s',
+      days: ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'], openModel: 'In der Modellansicht öffnen',
       emptyTitle: 'Noch keine GPU-Nodes',
       emptyText: 'Der Node-Agent von Kybernate legt für jeden Node mit dem Label <code>nvidia.com/gpu.present=true</code> einen GPUNode an. Prüfe, ob Kybernate installiert ist und der Agent läuft: <code>kubectl -n kybernate-system get pods</code>.',
       noAccess: 'Kein Zugriff auf das GPU-Inventar', notInstalled: 'Kybernate ist nicht installiert',
@@ -204,6 +242,14 @@
     timer: null,
     events: null,
     live: 'off', // off | live | reconnecting | polling
+    mode: 'nodes', // nodes | models
+    selModel: null,
+    mFilter: '',
+    mNs: '',
+    mBusy: new Set(),
+    mMsg: '',
+    mMsgError: false,
+    formKey: '',
   };
 
   /* ---------- API ---------- */
@@ -490,6 +536,7 @@
     let why = r.reserved ? t('whyRelease') : t('whyReserve');
     let disabled = '';
     if (!canReserve) { disabled = 'disabled'; why = t('whyReadOnly'); }
+    else if (node.managedBy) { disabled = 'disabled'; why = t('whyManaged', node.managedBy); }
     else if (gpu.migEnabled && !r.reserved) { disabled = 'disabled'; why = t('whyMig'); }
     else if (busy) disabled = 'disabled';
     else if (!r.reserved && r.pods.length) why = t('whyHeld', podName(r.pods[0]));
@@ -654,7 +701,7 @@
       const others = (st.nodes || []).filter(n => n.name !== node.name);
       const la = st.lastActivation;
       const demand = st.stats && parseFloat(st.stats.demandRate);
-      h += `<div class="mcard">
+      h += `<div class="mcard" data-open-model="${esc(m.namespace + '/' + m.name)}" title="${esc(t('openModel'))}">
         <div class="mcard-h"><b>${esc(m.namespace + '/' + m.name)}</b><span class="state ${cls}">${esc((t('modelPhase')[here.phase]) || here.phase || '–')}</span></div>
         <div class="mcard-meta">${esc(t('mdReplicas', here.replicas || 0, here.standbys || 0, plan.standby || 0))}${plan.cacheImage ? ' · ' + esc(t('mdCache')) : ''}${st.queued ? ' · ' + esc(t('mdQueued', st.queued)) : ''}</div>
         ${others.length ? `<div class="mcard-meta">${esc(t('mdOthers', others.map(n => `${n.name} (${t('mdOn', n.replicas || 0, n.standbys || 0)})`).join(', ')))}</div>` : ''}
@@ -710,6 +757,250 @@
     return h;
   }
 
+
+  /* ---------- Model view ---------- */
+  const mKey = m => `${m.namespace}/${m.name}`;
+  const selModel = () => state.models.find(m => mKey(m) === state.selModel);
+  const canModels = () => !!(state.session && state.session.access.models);
+  const STARTS = ['Standby', 'Cache', 'Disk'];
+
+  function tempOf(m) {
+    const st = m.status || {};
+    if (st.replicas > 0) return 'hot';
+    if (st.standbys > 0) return 'warm';
+    if ((st.nodes || []).some(n => n.phase === 'Ready')) return 'cold';
+    return 'none';
+  }
+
+  // The node a new replica would start on fastest, by the readiness the
+  // gateway reports.
+  function fastestNode(m) {
+    let best = null;
+    for (const n of (m.status && m.status.nodes) || []) {
+      const r = n.readiness;
+      if (!r || !STARTS.includes(r.source)) continue;
+      const sec = parseFloat(r.seconds);
+      if (!Number.isFinite(sec)) continue;
+      if (!best || sec < best.sec) best = { node: n.name, sec };
+    }
+    return best && best.node;
+  }
+
+  function imageInfo(nodeName, ns, image) {
+    const node = state.nodes.find(n => n.name === nodeName);
+    const img = node && ((node.status && node.status.images) || []).find(i => i.namespace === ns && i.pod === image);
+    if (!img) return '';
+    const pct = img.sizeBytes ? Math.round(100 * (img.cachedBytes || 0) / img.sizeBytes) : 0;
+    return `${gb(img.sizeBytes)} · ${t('cached', pct)}`;
+  }
+
+  // Why an action is not possible for this user, or ''.
+  function whyNot(m, spec) {
+    if (!canModels()) return t('whyNoRight');
+    if (spec && m.managedBy) return t('whyManaged', m.managedBy);
+    return '';
+  }
+
+  function renderModelList() {
+    const list = $('model-list');
+    if (!list.querySelector('.model-filter')) {
+      list.innerHTML = `<div class="model-filter">
+          <input type="search" id="m-filter" placeholder="${esc(t('mSearch'))}" aria-label="${esc(t('mSearch'))}">
+          <select id="m-ns" aria-label="Namespace"></select>
+        </div>
+        <div id="model-rows" class="model-rows"></div>`;
+    }
+    const nss = [...new Set(state.models.map(m => m.namespace))].sort();
+    const sel = $('m-ns');
+    const opts = `<option value="">${esc(t('mAllNs'))}</option>` + nss.map(ns => `<option value="${esc(ns)}"${ns === state.mNs ? ' selected' : ''}>${esc(ns)}</option>`).join('');
+    if (sel.dataset.opts !== opts) { sel.innerHTML = opts; sel.dataset.opts = opts; }
+    const q = state.mFilter.toLowerCase();
+    const shown = state.models.filter(m => (!state.mNs || m.namespace === state.mNs) && (!q || mKey(m).toLowerCase().includes(q)));
+    if (!shown.length) { $('model-rows').innerHTML = `<p class="side-empty">${esc(t('mNone'))}</p>`; return; }
+    $('model-rows').innerHTML = shown.map(m => {
+      const st = m.status || {};
+      const temp = tempOf(m);
+      const la = st.lastActivation;
+      return `<button type="button" class="mrow" data-model="${esc(mKey(m))}" aria-pressed="${mKey(m) === state.selModel}">
+        <span class="temp-dot ${temp}" title="${esc(t('temp')[temp])}"></span>
+        <b>${esc(mKey(m))}</b>
+        <span class="state ${MODEL_CLASS[st.phase] || 'busy'}">${esc((t('modelPhase')[st.phase]) || st.phase || '–')}</span>
+        <small>${esc(t('mSummary', st.replicas || 0, st.standbys || 0, st.queued || 0))}</small>
+        ${la ? `<small>${esc(t('mdLast', la.source, fmtSec(la.seconds), la.node || ''))}</small>` : ''}
+      </button>`;
+    }).join('');
+  }
+
+  function btn(label, attrs, why, cls = '') {
+    const busy = state.mBusy.has(attrs);
+    return `<button type="button" class="md-btn ${cls}" ${attrs}${why || busy ? ' disabled' : ''}${why ? ` title="${esc(why)}"` : ''}>${esc(label)}</button>`;
+  }
+
+  function renderModelDetail() {
+    const box = $('model-detail');
+    const m = selModel();
+    if (!m) { box.innerHTML = `<p class="side-empty">${esc(t('mSelect'))}</p>`; state.formKey = ''; return; }
+    const key = mKey(m);
+    if (box.dataset.model !== key) {
+      box.dataset.model = key;
+      state.formKey = '';
+      box.innerHTML = `<div id="md-head"></div><div id="md-actions" class="md-section"></div>
+        <div class="md-section"><h3>${esc(t('mNodes'))}</h3><div id="md-nodes"></div></div>
+        <div class="md-section"><h3>${esc(t('mPods'))}</h3><div id="md-pods"></div></div>
+        <div class="md-section"><h3>${esc(t('mSettings'))}</h3><div id="md-form"></div></div>
+        <div class="md-section"><h3>${esc(t('mStats'))}</h3><div id="md-stats"></div></div>
+        <details class="md-section"><summary>${esc(t('mTemplate'))}</summary><pre class="template" id="md-template"></pre></details>`;
+    }
+    const st = m.status || {};
+    const temp = tempOf(m);
+    $('md-head').innerHTML = `<div class="md-head">
+        <span class="temp-dot ${temp}"></span><h2>${esc(key)}</h2>
+        <span class="state ${MODEL_CLASS[st.phase] || 'busy'}">${esc((t('modelPhase')[st.phase]) || st.phase || '–')}</span>
+        <span class="md-badge">${esc(t('temp')[temp])}</span>
+        ${m.managedBy ? `<span class="md-badge">${esc(t('whyManaged', m.managedBy))}</span>` : ''}
+        <span class="sub">${esc(t('mSummary', st.replicas || 0, st.standbys || 0, st.queued || 0))}</span>
+      </div>
+      ${st.message ? `<p class="mcard-msg">${esc(st.message)}</p>` : ''}`;
+
+    const why = whyNot(m, false);
+    const la = st.lastAction;
+    $('md-actions').innerHTML = `<div class="md-actions">
+        ${btn(t('aWake'), `data-maction="wake" data-mkey="${esc(key)}"`, why, 'primary')}
+        ${btn(t('aEndIdle'), `data-maction="end-idle" data-mkey="${esc(key)}"`, why)}
+        ${state.mMsg ? `<span class="md-note${state.mMsgError ? ' failed' : ''}">${esc(state.mMsg)}</span>` : ''}
+      </div>
+      ${la ? `<p class="md-result${la.succeeded ? '' : ' failed'}">${esc(t('lastAction', la.kind, la.succeeded, la.message || ''))}</p>` : ''}
+      ${m.managedBy ? `<p class="md-note">${esc(t('managed', m.managedBy))}</p>` : ''}`;
+
+    const fastest = fastestNode(m);
+    const rows = (st.nodes || []).map(n => {
+      const r = n.readiness;
+      let start = '–';
+      if (r) {
+        const best = n.name === fastest ? ' best' : '';
+        start = `<span class="ready-src ${esc(r.source)}${best}">${esc(t('src')[r.source] || r.source)}</span>
+          ${r.seconds ? ` ${esc(t('secs', fmtSec(r.seconds)))}` : ''}${best ? ` <small>${esc(t('fastest'))}</small>` : ''}
+          ${r.evict && r.evict.length ? `<small>${esc(t('evicts', r.evict.join(', ')))}</small>` : ''}
+          ${r.reason ? `<small>${esc(r.reason)}</small>` : ''}
+          <small>${esc(t('gpusFree', r.freeGPUs || 0))}</small>`;
+      }
+      const build = r && (r.source === 'Build') ? btn(t('aBuild'), `data-maction="build" data-mkey="${esc(key)}" data-mvalue="${esc(n.name)}"`, why, 'small') : '';
+      const plan = n.plan || {};
+      return `<tr>
+        <td><b>${esc(n.name)}</b><small><span class="state ${MODEL_CLASS[n.phase] || 'busy'}">${esc((t('modelPhase')[n.phase]) || n.phase || '–')}</span></small>${n.message ? `<small>${esc(n.message)}</small>` : ''}</td>
+        <td class="mono">${esc(n.image || '–')}<small>${esc(n.image ? imageInfo(n.name, m.namespace, n.image) : '')}</small></td>
+        <td>${n.replicas || 0}</td><td>${n.standbys || 0}</td>
+        <td>${plan.standby || 0}${plan.cacheImage ? ` <small>${esc(t('mdCache'))}</small>` : ''}${plan.reason ? `<small>${esc(plan.reason)}</small>` : ''}</td>
+        <td>${start} ${build}</td>
+      </tr>`;
+    }).join('');
+    $('md-nodes').innerHTML = rows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>
+        <th>${esc(t('colNode'))}</th><th>${esc(t('colImage'))}</th><th>${esc(t('colReplicas'))}</th><th>${esc(t('colStandby'))}</th><th>${esc(t('colPlan'))}</th><th>${esc(t('colStart'))}</th>
+      </tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="side-empty">–</p>`;
+
+    const pods = (st.pods || []).map(p => `<tr>
+        <td class="mono">${esc(p.name)}</td><td>${esc(p.role)}${p.draining ? ' · drain' : ''}</td><td>${esc(p.node || '–')}</td>
+        <td>${esc(tPhase(p.phase))}${p.ready ? ' · ready' : ''}</td><td class="mono">${esc((p.gpus || []).length)}</td>
+        <td>${p.role === 'Replica' ? btn(t('aEnd'), `data-maction="end-replica" data-mkey="${esc(key)}" data-mvalue="${esc(p.name)}"`, why, 'small') : ''}</td>
+      </tr>`).join('');
+    $('md-pods').innerHTML = pods ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>
+        <th>${esc(t('colPod'))}</th><th>${esc(t('colRole'))}</th><th>${esc(t('colNode'))}</th><th>${esc(t('colPhase'))}</th><th>${esc(t('colGPUs'))}</th><th></th>
+      </tr></thead><tbody>${pods}</tbody></table></div>` : `<p class="side-empty">–</p>`;
+
+    if (state.formKey !== key) {
+      state.formKey = key;
+      const sp = m.spec || {};
+      const placed = new Set([...((sp.placement && sp.placement.nodeNames) || []), ...(sp.nodeName ? [sp.nodeName] : [])]);
+      const fwhy = whyNot(m, true);
+      const dis = fwhy ? ' disabled' : '';
+      const field = (name, label, value, min) => `<label>${esc(label)}<input type="number" name="${name}" min="${min}" value="${value}"${dis}></label>`;
+      const nodes = state.nodes.map(n => `<label><input type="checkbox" name="node" value="${esc(n.name)}"${placed.has(n.name) ? ' checked' : ''}${dis}>${esc(n.name)}</label>`).join('');
+      $('md-form').innerHTML = `<form class="model-form" id="model-form" data-mkey="${esc(key)}">
+          ${field('minReplicas', t('fMinReplicas'), sp.minReplicas || 0, 0)}
+          ${field('maxReplicas', t('fMaxReplicas'), sp.maxReplicas || 1, 1)}
+          ${field('minStandby', t('fMinStandby'), sp.minStandby || 0, 0)}
+          ${field('maxStandby', t('fMaxStandby'), sp.maxStandby ?? 2, 0)}
+          <fieldset><legend>${esc(t('fNodes'))}</legend>${nodes || ''}<small class="md-note">${esc(t('fNodesAll'))}</small></fieldset>
+          <div class="md-actions"><button type="submit" class="md-btn primary"${dis}${fwhy ? ` title="${esc(fwhy)}"` : ''}>${esc(t('aSave'))}</button>${fwhy ? `<span class="md-note">${esc(fwhy)}</span>` : ''}</div>
+        </form>`;
+    }
+
+    const s = st.stats || {};
+    const stat = (v, label) => `<div class="stat"><b>${esc(v)}</b><small>${esc(label)}</small></div>`;
+    const week = s.weeklyDemand && s.weeklyDemand.length === 168 ? weekSvg(s.weeklyDemand) : '';
+    const perNode = (s.nodes || []).map(n => `<tr><td>${esc(n.name)}</td><td>${fmtSec(n.standbySeconds)}</td><td>${fmtSec(n.cachedImageSeconds)}</td><td>${fmtSec(n.imageSeconds)}</td><td>${fmtSec(n.buildSeconds)}</td></tr>`).join('');
+    $('md-stats').innerHTML = `<div class="stats-grid">
+        ${stat(fmtSec(s.requestRate), t('stRate'))}${stat(fmtSec(s.demandRate), t('stDemand'))}
+        ${stat(fmtSec(s.standbySeconds), t('stStandby'))}${stat(fmtSec(s.cachedImageSeconds), t('stCache'))}
+        ${stat(fmtSec(s.imageSeconds), t('stDisk'))}${stat(fmtSec(s.buildSeconds), t('stBuild'))}
+      </div>
+      ${week ? `<p class="md-note">${esc(t('week'))}</p>${week}` : ''}
+      ${perNode ? `<p class="md-note">${esc(t('perNode'))}</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(t('colNode'))}</th><th>${esc(t('src').Standby)}</th><th>${esc(t('src').Cache)}</th><th>${esc(t('src').Disk)}</th><th>Build</th></tr></thead><tbody>${perNode}</tbody></table></div>` : ''}`;
+    $('md-template').textContent = JSON.stringify((m.spec && m.spec.template) || {}, null, 2);
+  }
+
+  // The weekly demand as 7 rows of 24 hours; darker means more demand.
+  function weekSvg(values) {
+    const max = Math.max(...values, 1);
+    const cw = 14, ch = 14, left = 34;
+    let cells = '';
+    values.forEach((v, i) => {
+      const d = Math.floor(i / 24), h = i % 24;
+      const o = v ? (0.15 + 0.85 * v / max).toFixed(2) : '0.06';
+      cells += `<rect x="${left + h * (cw + 2)}" y="${d * (ch + 2)}" width="${cw}" height="${ch}" rx="3" fill="#d64f2d" fill-opacity="${o}"><title>${esc(t('days')[d])} ${h}:00 · ${num.format(v / 1000)}</title></rect>`;
+    });
+    const days = t('days').map((d, i) => `<text x="0" y="${i * (ch + 2) + 11}" font-size="10" fill="#5b6290">${esc(d)}</text>`).join('');
+    const hours = [0, 6, 12, 18, 23].map(h => `<text x="${left + h * (cw + 2)}" y="${7 * (ch + 2) + 10}" font-size="10" fill="#5b6290">${h}</text>`).join('');
+    return `<svg class="week" viewBox="0 0 ${left + 24 * (cw + 2)} ${7 * (ch + 2) + 14}" role="img" aria-label="${esc(t('week'))}">${days}${cells}${hours}</svg>`;
+  }
+
+  function renderModelsView() {
+    renderModelList();
+    renderModelDetail();
+  }
+
+  async function modelAction(key, action, value) {
+    const [ns, name] = key.split('/');
+    const id = `data-maction="${action}" data-mkey="${key}"` + (value ? ` data-mvalue="${value}"` : '');
+    state.mBusy.add(id);
+    render();
+    try {
+      await api(`/api/models/${encodeURIComponent(ns)}/${encodeURIComponent(name)}/actions`, { method: 'POST', body: { action, value: value || '' } });
+      state.mMsg = t('sent', action + (value ? ` ${value}` : ''));
+      state.mMsgError = false;
+    } catch (e) {
+      if (e.status === 401) { showLogin(t('sessionEnded')); return; }
+      state.mMsg = t('failed', e.message);
+      state.mMsgError = true;
+    } finally {
+      state.mBusy.delete(id);
+      if (!state.events) setTimeout(refresh, 1500);
+      render();
+    }
+  }
+
+  async function saveModel(form) {
+    const key = form.dataset.mkey;
+    const [ns, name] = key.split('/');
+    const n = f => parseInt(form.elements[f].value, 10);
+    const body = { minReplicas: n('minReplicas'), maxReplicas: n('maxReplicas'), minStandby: n('minStandby'), maxStandby: n('maxStandby'),
+      nodeNames: [...form.querySelectorAll('input[name=node]:checked')].map(i => i.value) };
+    try {
+      const updated = await api(`/api/models/${encodeURIComponent(ns)}/${encodeURIComponent(name)}`, { method: 'PATCH', body });
+      const m = state.models.find(x => mKey(x) === key);
+      if (m && updated) m.spec = updated.spec;
+      state.mMsg = t('saved');
+      state.mMsgError = false;
+      state.formKey = '';
+      state.lastJSON = '';
+    } catch (e) {
+      if (e.status === 401) { showLogin(t('sessionEnded')); return; }
+      state.mMsg = t('failed', e.message);
+      state.mMsgError = true;
+    }
+    render();
+  }
+
   // Re-render while keeping the keyboard focus on the same control.
   function render() {
     const active = document.activeElement;
@@ -718,10 +1009,27 @@
       if (active.dataset.uuid) keep = `[data-uuid="${CSS.escape(active.dataset.uuid)}"]`;
       else if (active.dataset.node) keep = `[data-node="${CSS.escape(active.dataset.node)}"]`;
       else if (active.dataset.view) keep = `[data-view="${CSS.escape(active.dataset.view)}"]`;
+      else if (active.dataset.model) keep = `[data-model="${CSS.escape(active.dataset.model)}"]`;
+      else if (active.dataset.maction) keep = `[data-maction="${CSS.escape(active.dataset.maction)}"]`;
     }
     renderHeader();
     if (!state.session) return;
     renderKpis();
+    $('mode-bar').hidden = false;
+    for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode));
+    if (state.mode === 'models') {
+      $('app').hidden = true;
+      $('empty').hidden = true;
+      $('models-app').hidden = false;
+      if (!state.models.some(m => mKey(m) === state.selModel)) state.selModel = state.models.length ? mKey(state.models[0]) : null;
+      renderModelsView();
+      if (keep) {
+        const el = document.querySelector(keep);
+        if (el) el.focus({ preventScroll: true });
+      }
+      return;
+    }
+    $('models-app').hidden = true;
     if (!state.nodes.length) {
       showEmpty(t('emptyTitle'), t('emptyText'));
       return;
@@ -749,6 +1057,8 @@
   function showLogin(error = '') {
     stopUpdates();
     state.session = null;
+    $('mode-bar').hidden = true;
+    $('models-app').hidden = true;
     state.nodes = [];
     state.lastJSON = '';
     state.live = 'off';
@@ -758,7 +1068,14 @@
     $('empty').hidden = true;
     $('login').hidden = false;
     $('login-error').textContent = error;
-    $('token').focus();
+    // The sign-in methods the dashboard offers.
+    api('/api/auth').then(m => {
+      if (!m) return;
+      $('sso').hidden = !m.oidc;
+      $('login-or').hidden = !(m.oidc && m.token);
+      $('login-form').classList.toggle('no-token', !m.token);
+      if (m.token) $('token').focus(); else if (m.oidc) $('sso').focus();
+    }).catch(() => $('token').focus());
   }
 
   function showEmpty(title, html) {
@@ -924,12 +1241,44 @@
   $('app').addEventListener('click', e => {
     const nodeBtn = e.target.closest('[data-node]');
     if (nodeBtn) { state.sel = nodeBtn.dataset.node; setMsg(''); render(); return; }
+    const openModel = e.target.closest('[data-open-model]');
+    if (openModel) { state.mode = 'models'; state.selModel = openModel.dataset.openModel; render(); return; }
     const wlBtn = e.target.closest('[data-wl]');
     if (wlBtn) { setWorkloadState(wlBtn.dataset.wl, wlBtn.dataset.state); return; }
     const wlCard = e.target.closest('[data-wl-node]');
     if (wlCard && wlCard.dataset.wlNode && state.nodes.some(n => n.name === wlCard.dataset.wlNode)) { state.sel = wlCard.dataset.wlNode; render(); return; }
     const viewBtn = e.target.closest('[data-view]');
     if (viewBtn) { state.view = viewBtn.dataset.view; render(); }
+  });
+
+  $('mode-bar').addEventListener('click', e => {
+    const b = e.target.closest('[data-mode]');
+    if (!b) return;
+    state.mode = b.dataset.mode;
+    state.mMsg = '';
+    render();
+  });
+
+  $('models-app').addEventListener('click', e => {
+    const row = e.target.closest('[data-model]');
+    if (row) { state.selModel = row.dataset.model; state.mMsg = ''; render(); return; }
+    const a = e.target.closest('[data-maction]');
+    if (a && !a.disabled) modelAction(a.dataset.mkey, a.dataset.maction, a.dataset.mvalue);
+  });
+
+  $('models-app').addEventListener('input', e => {
+    if (e.target.id === 'm-filter') { state.mFilter = e.target.value; renderModelList(); }
+  });
+
+  $('models-app').addEventListener('change', e => {
+    if (e.target.id === 'm-ns') { state.mNs = e.target.value; renderModelList(); }
+  });
+
+  $('models-app').addEventListener('submit', e => {
+    const form = e.target.closest('#model-form');
+    if (!form) return;
+    e.preventDefault();
+    saveModel(form);
   });
 
   $('app').addEventListener('change', e => {
@@ -944,11 +1293,15 @@
   /* ---------- Start ---------- */
   applyStaticTexts();
   (async () => {
+    // A failed OIDC sign-in comes back with ?error=.
+    const params = new URLSearchParams(location.search);
+    const signInError = params.get('error') || '';
+    if (signInError) history.replaceState(null, '', location.pathname);
     try {
       state.session = await api('/api/session');
       await showApp();
     } catch (e) {
-      showLogin(e.status === 401 ? '' : e.message);
+      showLogin(signInError || (e.status === 401 ? '' : e.message));
     }
   })();
 })();

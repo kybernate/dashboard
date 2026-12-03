@@ -31,6 +31,7 @@ type fakeCluster struct {
 		node, uuid string
 		reserved   bool
 	}
+	action string
 }
 
 func (f *fakeCluster) check(token string) error {
@@ -140,6 +141,36 @@ func (f *fakeCluster) SetReservation(_ context.Context, token, node, uuid string
 	}
 	f.reservation.node, f.reservation.uuid, f.reservation.reserved = node, uuid, reserved
 	return kube.GPUNode{Name: node, Spec: kube.GPUNodeSpec{ReservedGPUs: []string{uuid}}}, nil
+}
+
+func (f *fakeCluster) ModelAction(_ context.Context, token, ns, name, action, value string) error {
+	if err := f.check(token); err != nil {
+		return err
+	}
+	if token == "viewer" {
+		return kube.ErrForbidden
+	}
+	if action != "wake" {
+		return kube.ErrInvalid
+	}
+	f.mu.Lock()
+	f.action = ns + "/" + name + ":" + action
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeCluster) ChangeModel(_ context.Context, token, ns, name string, change kube.ModelChange) (kube.Model, error) {
+	if err := f.check(token); err != nil {
+		return kube.Model{}, err
+	}
+	if name == "gitops" {
+		return kube.Model{}, kube.ErrManaged
+	}
+	m := kube.Model{Namespace: ns, Name: name}
+	if change.MinReplicas != nil {
+		m.Spec.MinReplicas = *change.MinReplicas
+	}
+	return m, nil
 }
 
 func newServer(cluster Cluster) http.Handler {
@@ -424,5 +455,32 @@ func TestModelsAreListed(t *testing.T) {
 	}
 	if rec := do(t, h, http.MethodGet, "/api/models", "", nil, false); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("without login: %d", rec.Code)
+	}
+}
+
+func TestModelActionsAndChanges(t *testing.T) {
+	f := &fakeCluster{}
+	h := newServer(f)
+	editor, viewer := login(t, h, "good"), login(t, h, "viewer")
+	if rec := do(t, h, http.MethodPost, "/api/models/ml/qwen/actions", `{"action":"wake"}`, editor, true); rec.Code != http.StatusAccepted || f.action != "ml/qwen:wake" {
+		t.Fatalf("wake: %d %s %q", rec.Code, rec.Body, f.action)
+	}
+	if rec := do(t, h, http.MethodPost, "/api/models/ml/qwen/actions", `{"action":"wake"}`, viewer, true); rec.Code != http.StatusForbidden {
+		t.Fatalf("viewer: %d", rec.Code)
+	}
+	if rec := do(t, h, http.MethodPost, "/api/models/ml/qwen/actions", `{"action":"explode"}`, editor, true); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown action: %d", rec.Code)
+	}
+	if rec := do(t, h, http.MethodPost, "/api/models/ml/qwen/actions", `{"action":"wake"}`, editor, false); rec.Code != http.StatusForbidden {
+		t.Fatalf("without the request header: %d", rec.Code)
+	}
+	if rec := do(t, h, http.MethodPatch, "/api/models/ml/qwen", `{"minReplicas":1}`, editor, true); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"minReplicas":1`) {
+		t.Fatalf("change: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, h, http.MethodPatch, "/api/models/ml/qwen", `{"template":{}}`, editor, true); rec.Code != http.StatusBadRequest {
+		t.Fatalf("changing the template: %d", rec.Code)
+	}
+	if rec := do(t, h, http.MethodPatch, "/api/models/ml/gitops", `{"minReplicas":1}`, editor, true); rec.Code != http.StatusConflict {
+		t.Fatalf("GitOps model: %d", rec.Code)
 	}
 }

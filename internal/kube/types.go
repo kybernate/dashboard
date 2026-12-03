@@ -8,9 +8,12 @@ package kube
 
 // GPUNode describes the GPUs of one Kubernetes node.
 type GPUNode struct {
-	Name   string        `json:"name"`
-	Spec   GPUNodeSpec   `json:"spec"`
-	Status GPUNodeStatus `json:"status"`
+	Name string `json:"name"`
+	// ManagedBy names the GitOps tool that manages the node's reservations,
+	// or is empty. The dashboard does not change them then.
+	ManagedBy string        `json:"managedBy,omitempty"`
+	Spec      GPUNodeSpec   `json:"spec"`
+	Status    GPUNodeStatus `json:"status"`
 }
 
 // GPUNodeSpec holds the reservations of a node.
@@ -125,6 +128,9 @@ type Access struct {
 	Reserve bool `json:"reserve"`
 	// Suspend tells whether the user may suspend and resume workloads.
 	Suspend bool `json:"suspend"`
+	// Models tells whether the user may change models and trigger their
+	// actions.
+	Models bool `json:"models"`
 }
 
 // GPUWorkload is a pod with GPUs from the Kybernate pool.
@@ -167,20 +173,29 @@ type ContainerLease struct {
 // Model is an inference server that Kybernate's gateway starts on demand,
 // with the fields the dashboard shows.
 type Model struct {
-	Namespace string      `json:"namespace"`
-	Name      string      `json:"name"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	// ManagedBy names the GitOps tool that manages the model, or is empty.
+	// The dashboard does not change its spec then; actions stay possible.
+	ManagedBy string      `json:"managedBy,omitempty"`
 	Spec      ModelSpec   `json:"spec"`
 	Status    ModelStatus `json:"status"`
 }
 
-// ModelSpec holds the nodes and the bounds of a model.
+// ModelSpec holds the nodes, the bounds and the pod of a model.
 type ModelSpec struct {
-	NodeName    string         `json:"nodeName,omitempty"`
-	Placement   ModelPlacement `json:"placement,omitempty"`
-	ServedNames []string       `json:"servedNames,omitempty"`
-	MaxReplicas int32    `json:"maxReplicas,omitempty"`
-	MinStandby  int32    `json:"minStandby,omitempty"`
-	MaxStandby  int32    `json:"maxStandby,omitempty"`
+	NodeName           string         `json:"nodeName,omitempty"`
+	Placement          ModelPlacement `json:"placement,omitempty"`
+	ServedNames        []string       `json:"servedNames,omitempty"`
+	MinReplicas        int32          `json:"minReplicas,omitempty"`
+	MaxReplicas        int32          `json:"maxReplicas,omitempty"`
+	MinStandby         int32          `json:"minStandby,omitempty"`
+	MaxStandby         int32          `json:"maxStandby,omitempty"`
+	RequestsPerReplica int32          `json:"requestsPerReplica,omitempty"`
+	IdleAfter          string         `json:"idleAfter,omitempty"`
+	Priority           *int32         `json:"priority,omitempty"`
+	// Template is the pod of the inference server, shown as it is.
+	Template map[string]any `json:"template,omitempty"`
 }
 
 // ModelPlacement chooses the nodes a model may run on.
@@ -202,19 +217,31 @@ type ModelStatus struct {
 	Queued         int32            `json:"queued,omitempty"`
 	Pods           []ModelPod       `json:"pods,omitempty"`
 	LastActivation *ModelActivation `json:"lastActivation,omitempty"`
+	LastAction     *ModelAction     `json:"lastAction,omitempty"`
 	Stats          ModelStats       `json:"stats,omitempty"`
 }
 
 // ModelNode is the state of a model on one node: its image, replicas,
-// standbys and the plan of the gateway for that node.
+// standbys, the plan of the gateway for that node and how a replica would
+// start there.
 type ModelNode struct {
-	Name     string    `json:"name"`
-	Phase    string    `json:"phase,omitempty"`
-	Message  string    `json:"message,omitempty"`
-	Image    string    `json:"image,omitempty"`
-	Replicas int32     `json:"replicas,omitempty"`
-	Standbys int32     `json:"standbys,omitempty"`
-	Plan     ModelPlan `json:"plan,omitempty"`
+	Name      string         `json:"name"`
+	Phase     string         `json:"phase,omitempty"`
+	Message   string         `json:"message,omitempty"`
+	Image     string         `json:"image,omitempty"`
+	Replicas  int32          `json:"replicas,omitempty"`
+	Standbys  int32          `json:"standbys,omitempty"`
+	Plan      ModelPlan      `json:"plan,omitempty"`
+	Readiness *NodeReadiness `json:"readiness,omitempty"`
+}
+
+// NodeReadiness is how the next replica of a model would start on a node.
+type NodeReadiness struct {
+	Source   string   `json:"source"`
+	Seconds  string   `json:"seconds,omitempty"`
+	FreeGPUs int32    `json:"freeGPUs"`
+	Evict    []string `json:"evict,omitempty"`
+	Reason   string   `json:"reason,omitempty"`
 }
 
 // ModelPod is a pod of a model with its role.
@@ -237,13 +264,36 @@ type ModelActivation struct {
 	Evicted []string `json:"evicted,omitempty"`
 }
 
-// ModelStats are the demand the gateway learned.
+// ModelAction is the last action the gateway carried out or refused.
+type ModelAction struct {
+	Kind      string `json:"kind"`
+	Value     string `json:"value,omitempty"`
+	Time      string `json:"time"`
+	Succeeded bool   `json:"succeeded"`
+	Message   string `json:"message,omitempty"`
+}
+
+// ModelStats are the demand the gateway learned and the measured times.
 type ModelStats struct {
-	RequestRate    string `json:"requestRate,omitempty"`
-	DemandRate     string `json:"demandRate,omitempty"`
-	StandbySeconds string `json:"standbySeconds,omitempty"`
-	ImageSeconds   string `json:"imageSeconds,omitempty"`
-	StandbyBytes   int64  `json:"standbyBytes,omitempty"`
+	RequestRate        string           `json:"requestRate,omitempty"`
+	DemandRate         string           `json:"demandRate,omitempty"`
+	WeeklyDemand       []int32          `json:"weeklyDemand,omitempty"`
+	RampUp             []int32          `json:"rampUp,omitempty"`
+	StandbySeconds     string           `json:"standbySeconds,omitempty"`
+	ImageSeconds       string           `json:"imageSeconds,omitempty"`
+	CachedImageSeconds string           `json:"cachedImageSeconds,omitempty"`
+	BuildSeconds       string           `json:"buildSeconds,omitempty"`
+	StandbyBytes       int64            `json:"standbyBytes,omitempty"`
+	Nodes              []ModelNodeStats `json:"nodes,omitempty"`
+}
+
+// ModelNodeStats are the start times of a model on one node.
+type ModelNodeStats struct {
+	Name               string `json:"name"`
+	StandbySeconds     string `json:"standbySeconds,omitempty"`
+	CachedImageSeconds string `json:"cachedImageSeconds,omitempty"`
+	ImageSeconds       string `json:"imageSeconds,omitempty"`
+	BuildSeconds       string `json:"buildSeconds,omitempty"`
 }
 
 // ModelPlan is what the planner keeps ready for a model on a node.
@@ -251,4 +301,14 @@ type ModelPlan struct {
 	Standby    int32  `json:"standby,omitempty"`
 	CacheImage bool   `json:"cacheImage,omitempty"`
 	Reason     string `json:"reason,omitempty"`
+}
+
+// ModelChange is a change of a model's spec through the dashboard. Only
+// these fields can be changed; nil leaves a field as it is.
+type ModelChange struct {
+	MinReplicas *int32    `json:"minReplicas,omitempty"`
+	MaxReplicas *int32    `json:"maxReplicas,omitempty"`
+	MinStandby  *int32    `json:"minStandby,omitempty"`
+	MaxStandby  *int32    `json:"maxStandby,omitempty"`
+	NodeNames   *[]string `json:"nodeNames,omitempty"`
 }

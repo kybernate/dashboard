@@ -34,6 +34,8 @@
     <main class="login" id="login" hidden>
       <form class="login-card" id="login-form" autocomplete="off">
         <h1 data-i18n="signIn">Sign in</h1>
+        <a class="primary-btn sso-btn" id="sso" href="/api/oidc/login" hidden data-i18n="signInSSO">Sign in with your organisation</a>
+        <p class="login-or" id="login-or" hidden data-i18n="orToken">or with a token</p>
         <p data-i18n="signInIntro">Enter a Kubernetes bearer token. The dashboard acts with this token, so Kubernetes RBAC decides what you can see and change.</p>
         <label for="token" data-i18n="token">Token</label>
         <textarea id="token" name="token" rows="5" spellcheck="false" required></textarea>
@@ -51,6 +53,16 @@ kubectl -n kybernate-system create token gpu-admin --duration=8h</code></pre>
         </details>
       </form>
     </main>
+
+    <nav class="mode-bar" id="mode-bar" hidden data-i18n-aria="viewSwitch">
+      <button type="button" data-mode="nodes" aria-pressed="true" data-i18n="modeNodes">Nodes</button>
+      <button type="button" data-mode="models" aria-pressed="false" data-i18n="modeModels">Models</button>
+    </nav>
+
+    <div class="models-app" id="models-app" hidden>
+      <aside class="model-list" id="model-list" data-i18n-aria="modeModels"></aside>
+      <section class="model-detail" id="model-detail" aria-live="polite"></section>
+    </div>
 
     <div class="dash-body" id="app" hidden>
       <nav class="dash-nodes" id="dash-nodes" data-i18n-aria="nodes"></nav>

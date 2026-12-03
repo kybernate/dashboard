@@ -24,6 +24,44 @@ apiServer:
   caConfigMap: kube-root-ca.crt
   caKey: ca.crt
 
+# Sign-in methods. With every method the dashboard acts with the identity
+# of the user, and Kubernetes RBAC decides what they may see and change.
+auth:
+  # A Kubernetes bearer token, entered on the sign-in page.
+  token: true
+  # OpenID Connect: the dashboard signs users in with the identity provider
+  # and hands their ID token to the API server, which must trust the same
+  # issuer (kube-apiserver --oidc-* flags or an AuthenticationConfiguration).
+  oidc:
+    enabled: false
+    issuerURL: ""
+    clientID: ""
+    # Secret with the key client-secret.
+    clientSecretName: ""
+    # The dashboard's callback as the browser reaches it, for example
+    # https://dashboard.example.com/api/oidc/callback.
+    redirectURL: ""
+    scopes: [profile, email, groups, offline_access]
+    # ConfigMap with the key ca.crt: the CA of the provider, if it is not
+    # signed by a public one.
+    caConfigMap: ""
+  # An authenticating proxy in front of the dashboard, such as oauth2-proxy,
+  # names the user and their groups in headers. The dashboard then acts for
+  # them through impersonation with a ServiceAccount that may impersonate
+  # any user and group: whoever can set the headers can act as anyone. The
+  # dashboard accepts them only from trustedCIDRs or with the secret.
+  proxy:
+    enabled: false
+    userHeader: X-Forwarded-User
+    groupsHeader: X-Forwarded-Groups
+    trustedCIDRs: []
+    # Secret with the key secret, which the proxy sends in the header
+    # X-Kybernate-Proxy-Secret.
+    secretName: ""
+  # Secret with the key session-secret, at least 32 random bytes, that
+  # encrypts OIDC sessions. Empty: the chart creates one and keeps it.
+  sessionSecretName: ""
+
 service:
   type: ClusterIP
   port: 80
