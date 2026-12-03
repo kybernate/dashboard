@@ -699,7 +699,7 @@
       if (tr.bytes) what.push(gb(tr.bytes));
       if (tr.seconds) what.push(`${tr.seconds} s`);
       if (tr.time) what.push(ago(tr.time));
-      h += `<div class="pcard"><b>${esc(tr.namespace + '/' + tr.pod)}</b><span class="state ${cls}">${esc(tr.phase)}</span>
+      h += `<div class="pcard"><div class="mcard-h"><b>${esc(tr.namespace + '/' + tr.pod)}</b><span class="state ${cls}">${esc(tr.phase)}</span></div>
         <small class="mono">${esc(tr.reference)}</small><small>${esc(what.join(' · '))}</small>${tr.message ? `<small>${esc(tr.message)}</small>` : ''}</div>`;
     }
     return h;
@@ -788,7 +788,9 @@
         if ((st.phase === 'Suspended' || st.phase === 'Waiting' || st.phase === 'Failed' || st.phase === 'Disk' || open) && w.spec.state !== 'Running') actions.push(btn('Running', 'resume'));
         if (diskTier && (st.phase === 'Running' || st.phase === 'Suspended') && w.spec.state !== 'Disk') actions.push(btn('Disk', 'toDisk'));
         const shares = !!(node && node.status && node.status.profile && node.status.profile.complete);
-        if (diskTier && shares && (st.phase === 'Running' || st.phase === 'Suspended' || st.phase === 'Disk') && w.spec.state !== 'Exported') actions.push(btn('Exported', 'toExport'));
+        // Replicas and standbys of a model start from its image anyway.
+        const ofModel = state.models.some(m => m.namespace === w.namespace && ((m.status && m.status.pods) || []).some(p => p.name === w.name));
+        if (diskTier && shares && !ofModel && (st.phase === 'Running' || st.phase === 'Suspended' || st.phase === 'Disk') && w.spec.state !== 'Exported') actions.push(btn('Exported', 'toExport'));
       }
       const action = busy ? btn('', 'wlSaving').replace(/data-state="[^"]*"/, '') : actions.join('');
       h += `<div class="mcard${st.nodeName === state.sel ? ' hl' : ''}" data-wl-node="${esc(st.nodeName || '')}">
