@@ -54,3 +54,14 @@ These need an identity provider that the API server trusts, see [Sign in through
 | Proxy | turn on `auth.proxy` with `trustedCIDRs`, send `X-Forwarded-User` and `X-Forwarded-Groups` from an address in it | `/api/session` names that user with those groups, without `system:masters`; actions follow their roles |
 | Proxy headers from elsewhere | send the same headers from an address outside `trustedCIDRs`, for example through `kubectl port-forward` | 403 |
 | Chart without trust | install with `auth.proxy.enabled` but neither `trustedCIDRs` nor `secretName` | the chart refuses to render |
+
+## Phase 9: registry and migration
+
+Checked by hand in the browser, with Kybernate's registry enabled and after Kybernate's `hack/acceptance/phase9.sh` ran on the cluster:
+
+| Area | Expected |
+| --- | --- |
+| Side panel of a node | the profile with its hash and the nodes that share it, or that none does; the recent transfers with direction, size, duration and phase |
+| Images | `in the registry` for pushed images, `from the registry` for fetched ones |
+| Model view | per node `built here` or `from the registry` under the image; the next start `after a fetch` on a node whose profile has an image in the registry |
+| Workloads | *Export* on workloads that are no pods of a model, on nodes with a complete profile; an exported workload shows its reference and waits for a pod, or names the pod that took it; *Resume* only while nobody took it |

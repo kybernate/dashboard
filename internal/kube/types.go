@@ -34,6 +34,38 @@ type GPUNodeStatus struct {
 	Tiers             *TierUsage  `json:"tiers,omitempty"`
 	Images            []DiskImage `json:"images,omitempty"`
 	Conditions        []Condition `json:"conditions,omitempty"`
+	// Profile and Transfers come from node agents with a registry.
+	Profile   *NodeProfile    `json:"profile,omitempty"`
+	Transfers []ImageTransfer `json:"transfers,omitempty"`
+}
+
+// NodeProfile is what a checkpoint written on a node depends on. Images move
+// through the registry only between nodes with the same hash.
+type NodeProfile struct {
+	Hash                string   `json:"hash"`
+	Complete            bool     `json:"complete"`
+	Missing             []string `json:"missing,omitempty"`
+	Kernel              string   `json:"kernel,omitempty"`
+	Driver              string   `json:"driver,omitempty"`
+	GPUChips            []string `json:"gpuChips,omitempty"`
+	CPU                 string   `json:"cpu,omitempty"`
+	CPUs                int32    `json:"cpus,omitempty"`
+	ThermalThrottleCPUs int32    `json:"thermalThrottleCPUs"`
+	Powercap            bool     `json:"powercap"`
+	Kybernate           string   `json:"kybernate,omitempty"`
+}
+
+// ImageTransfer is a push of an image to the registry or a fetch from it.
+type ImageTransfer struct {
+	Direction string `json:"direction"`
+	Namespace string `json:"namespace"`
+	Pod       string `json:"pod"`
+	Reference string `json:"reference"`
+	Phase     string `json:"phase"`
+	Message   string `json:"message,omitempty"`
+	Bytes     int64  `json:"bytes,omitempty"`
+	Seconds   string `json:"seconds,omitempty"`
+	Time      string `json:"time,omitempty"`
 }
 
 // TierUsage is the host memory of suspended workloads and the disk use of
@@ -65,6 +97,15 @@ type DiskImage struct {
 	// example a Model.
 	Owner        *ImageOwner `json:"owner,omitempty"`
 	CreationTime string      `json:"creationTime,omitempty"`
+	// Registry is where the image is in the registry, pushed or fetched.
+	Registry *ImageRegistry `json:"registry,omitempty"`
+}
+
+// ImageRegistry is the artifact of an image in the registry.
+type ImageRegistry struct {
+	Reference string `json:"reference"`
+	Digest    string `json:"digest,omitempty"`
+	Fetched   bool   `json:"fetched,omitempty"`
 }
 
 // ImageOwner names the controller of the pod an image was written from.
@@ -159,6 +200,18 @@ type GPUWorkloadStatus struct {
 	Image              string           `json:"image,omitempty"`
 	LastParkSeconds    string           `json:"lastParkSeconds,omitempty"`
 	LastRestoreSeconds string           `json:"lastRestoreSeconds,omitempty"`
+	Export             *WorkloadExport  `json:"export,omitempty"`
+	MigratedFrom       string           `json:"migratedFrom,omitempty"`
+}
+
+// WorkloadExport describes a workload exported to the registry.
+type WorkloadExport struct {
+	Reference string `json:"reference"`
+	Digest    string `json:"digest"`
+	Profile   string `json:"profile"`
+	SizeBytes int64  `json:"sizeBytes,omitempty"`
+	Seconds   string `json:"seconds,omitempty"`
+	TakenBy   string `json:"takenBy,omitempty"`
 }
 
 // ContainerLease describes the GPUs of one container of a workload.
@@ -233,6 +286,8 @@ type ModelNode struct {
 	Standbys  int32          `json:"standbys,omitempty"`
 	Plan      ModelPlan      `json:"plan,omitempty"`
 	Readiness *NodeReadiness `json:"readiness,omitempty"`
+	// ImageSource is Build or Registry.
+	ImageSource string `json:"imageSource,omitempty"`
 }
 
 // NodeReadiness is how the next replica of a model would start on a node.
@@ -283,6 +338,7 @@ type ModelStats struct {
 	ImageSeconds       string           `json:"imageSeconds,omitempty"`
 	CachedImageSeconds string           `json:"cachedImageSeconds,omitempty"`
 	BuildSeconds       string           `json:"buildSeconds,omitempty"`
+	FetchSeconds       string           `json:"fetchSeconds,omitempty"`
 	StandbyBytes       int64            `json:"standbyBytes,omitempty"`
 	Nodes              []ModelNodeStats `json:"nodes,omitempty"`
 }
