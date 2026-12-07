@@ -484,3 +484,19 @@ func TestModelActionsAndChanges(t *testing.T) {
 		t.Fatalf("GitOps model: %d", rec.Code)
 	}
 }
+
+func TestHSTSOnlyOverTLS(t *testing.T) {
+	h := securityHeaders(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Header().Get("Strict-Transport-Security") != "" {
+		t.Fatal("HSTS over plain HTTP")
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("Strict-Transport-Security") == "" {
+		t.Fatal("no HSTS behind TLS")
+	}
+}

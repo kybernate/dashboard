@@ -48,8 +48,16 @@ func TestProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &Proxy{UserHeader: "X-Forwarded-User", GroupsHeader: "X-Forwarded-Groups", Trusted: trusted}
+	if err := p.Validate(); err == nil {
+		t.Fatal("a pod network without a secret was accepted")
+	}
+	p.Secret = "s3cret"
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
+	}
+	loopback, _ := ParseCIDRs("127.0.0.1,::1")
+	if err := (&Proxy{UserHeader: "X-User", Trusted: loopback}).Validate(); err != nil {
+		t.Fatalf("a proxy in the pod: %v", err)
 	}
 	req := func(remote, user, groups, secret string) *http.Request {
 		r := httptest.NewRequest(http.MethodGet, "/api/session", nil)
@@ -65,12 +73,18 @@ func TestProxy(t *testing.T) {
 		}
 		return r
 	}
-	user, groups, ok, err := p.Identity(req("10.1.2.3:4000", "alice", "devs, system:masters ,ops", ""))
+	user, groups, ok, err := p.Identity(req("10.1.2.3:4000", "alice", "devs, system:masters ,ops, system:nodes", "s3cret"))
 	if err != nil || !ok || user != "alice" || len(groups) != 2 || groups[0] != "devs" || groups[1] != "ops" {
 		t.Fatalf("trusted: %q %v %v %v", user, groups, ok, err)
 	}
-	if _, _, ok, err := p.Identity(req("172.16.0.1:4000", "mallory", "", "")); !ok || !errors.Is(err, ErrNotTrusted) {
+	if _, _, ok, err := p.Identity(req("172.16.0.1:4000", "mallory", "", "s3cret")); !ok || !errors.Is(err, ErrNotTrusted) {
 		t.Fatalf("untrusted: %v %v", ok, err)
+	}
+	if _, _, ok, err := p.Identity(req("10.1.2.3:4000", "mallory", "", "")); !ok || !errors.Is(err, ErrNotTrusted) {
+		t.Fatalf("trusted network without the secret: %v %v", ok, err)
+	}
+	if _, _, ok, err := p.Identity(req("10.1.2.3:4000", "system:kube-controller-manager", "", "s3cret")); !ok || !errors.Is(err, ErrSystemUser) {
+		t.Fatalf("system user: %v %v", ok, err)
 	}
 	if _, _, ok, _ := p.Identity(req("10.1.2.3:4000", "", "", "")); ok {
 		t.Fatal("no header counted as an identity")

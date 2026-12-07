@@ -48,16 +48,25 @@ auth:
   # An authenticating proxy in front of the dashboard, such as oauth2-proxy,
   # names the user and their groups in headers. The dashboard then acts for
   # them through impersonation with a ServiceAccount that may impersonate
-  # any user and group: whoever can set the headers can act as anyone. The
-  # dashboard accepts them only from trustedCIDRs or with the secret.
+  # any user and group except those of Kubernetes itself (system:*):
+  # whoever can set the headers can act as anyone. The dashboard accepts
+  # them only with the shared secret, and from trustedCIDRs if set. Without
+  # the secret, only a proxy in the dashboard's pod on loopback is allowed.
   proxy:
     enabled: false
     userHeader: X-Forwarded-User
     groupsHeader: X-Forwarded-Groups
     trustedCIDRs: []
     # Secret with the key secret, which the proxy sends in the header
-    # X-Kybernate-Proxy-Secret.
+    # X-Kybernate-Proxy-Secret. Required unless the proxy runs in the pod.
     secretName: ""
+    # A NetworkPolicy that lets only the proxy reach the dashboard. from
+    # takes NetworkPolicy peers, for example
+    # [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: auth}},
+    #   podSelector: {matchLabels: {app.kubernetes.io/name: oauth2-proxy}}}].
+    networkPolicy:
+      enabled: false
+      from: []
   # Secret with the key session-secret, at least 32 random bytes, that
   # encrypts OIDC sessions. Empty: the chart creates one and keeps it.
   sessionSecretName: ""

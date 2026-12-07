@@ -2,3 +2,18 @@ version: "2"
 
 linters:
   default: standard
+  enable:
+    - gosec
+  settings:
+    gosec:
+      excludes:
+        # Constants named like a secret or token are header and cookie
+        # names, not credentials.
+        - G101
+        # File paths come from flags of the operator.
+        - G304
+  exclusions:
+    rules:
+      - path: (_test\.go|internal/auth/oidctest/)
+        linters:
+          - gosec

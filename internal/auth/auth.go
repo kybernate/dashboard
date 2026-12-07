@@ -230,8 +230,9 @@ type Proxy struct {
 	// separated by commas.
 	UserHeader, GroupsHeader string
 	// Trusted are the networks the proxy sends from; Secret, if set, must
-	// arrive in the header X-Kybernate-Proxy-Secret. At least one of both
-	// is required.
+	// arrive in the header X-Kybernate-Proxy-Secret. The secret is required
+	// unless the proxy runs in the dashboard's own pod (loopback only):
+	// a pod network is shared with every other workload of the cluster.
 	Trusted []*net.IPNet
 	Secret  string
 }
@@ -239,20 +240,32 @@ type Proxy struct {
 // SecretHeader carries the shared secret of the proxy.
 const SecretHeader = "X-Kybernate-Proxy-Secret"
 
-// forbiddenGroups are groups the dashboard never impersonates.
-var forbiddenGroups = []string{"system:masters"}
+// systemPrefix starts the users and groups of Kubernetes itself, such as
+// system:masters or system:kube-controller-manager. The dashboard never
+// impersonates them.
+const systemPrefix = "system:"
 
 // ErrNotTrusted means the request carries identity headers but does not
 // come from the proxy.
 var ErrNotTrusted = errors.New("identity headers from an untrusted source")
+
+// ErrSystemUser means the proxy named a user of Kubernetes itself.
+var ErrSystemUser = errors.New("the dashboard does not act for system users")
+
+// isLoopback reports whether a network holds only loopback addresses.
+func isLoopback(n *net.IPNet) bool {
+	ones, bits := n.Mask.Size()
+	return n.IP.IsLoopback() && ((bits == 32 && ones >= 8) || (bits == 128 && ones == 128))
+}
 
 // Validate checks that the proxy can be trusted at all.
 func (p *Proxy) Validate() error {
 	if p.UserHeader == "" {
 		return errors.New("the proxy needs a user header")
 	}
-	if len(p.Trusted) == 0 && p.Secret == "" {
-		return errors.New("the proxy needs trusted networks or a shared secret; without them anyone could act as anyone")
+	loopbackOnly := len(p.Trusted) > 0 && !slices.ContainsFunc(p.Trusted, func(n *net.IPNet) bool { return !isLoopback(n) })
+	if p.Secret == "" && !loopbackOnly {
+		return errors.New("the proxy needs a shared secret, unless it runs in the dashboard's pod and only loopback addresses are trusted; otherwise every pod in a trusted network could act as anyone")
 	}
 	return nil
 }
@@ -263,6 +276,9 @@ func (p *Proxy) Identity(r *http.Request) (user string, groups []string, ok bool
 	user = strings.TrimSpace(r.Header.Get(p.UserHeader))
 	if user == "" {
 		return "", nil, false, nil
+	}
+	if strings.HasPrefix(user, systemPrefix) {
+		return "", nil, true, ErrSystemUser
 	}
 	if len(p.Trusted) > 0 {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -279,7 +295,7 @@ func (p *Proxy) Identity(r *http.Request) (user string, groups []string, ok bool
 	}
 	if p.GroupsHeader != "" {
 		for _, g := range strings.Split(r.Header.Get(p.GroupsHeader), ",") {
-			if g = strings.TrimSpace(g); g != "" && !slices.Contains(forbiddenGroups, g) {
+			if g = strings.TrimSpace(g); g != "" && !strings.HasPrefix(g, systemPrefix) {
 				groups = append(groups, g)
 			}
 		}

@@ -1,0 +1,20 @@
+{{- if and .Values.auth.proxy.enabled .Values.auth.proxy.networkPolicy.enabled }}
+# Only the authenticating proxy reaches the dashboard.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "dashboard.fullname" . }}
+  labels:
+    {{- include "dashboard.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "dashboard.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- required "auth.proxy.networkPolicy.from" .Values.auth.proxy.networkPolicy.from | toYaml | nindent 8 }}
+      ports:
+        - port: 8080
+          protocol: TCP
+{{- end }}
