@@ -25,17 +25,17 @@ The dashboard is installed with its own Helm chart, published as an OCI artifact
 
 ## 1. Install
 
-With the Helm CLI:
+With the Helm CLI, for example on kubeadm:
 
 ```bash
 helm install dashboard oci://ghcr.io/kybernate/charts/dashboard \
   --namespace kybernate-system --set clusterName=<name>
 ```
 
-With the Helm controller of K3s:
+With the Helm controller of K3s or RKE2:
 
 ```bash
-cat <<'EOF' | sudo k3s kubectl apply -f -
+cat <<'EOF' | kubectl apply -f -
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
@@ -64,7 +64,7 @@ To reach it without a port forward, enable the Ingress. **Use TLS**, because the
 ```yaml
 ingress:
   enabled: true
-  className: traefik
+  className: traefik    # bundled with K3s and RKE2; on kubeadm, your ingress controller
   host: gpu.example.com
   tlsSecretName: gpu-example-com-tls
 ```
@@ -87,7 +87,7 @@ For read-only access, bind `kybernate-viewer` instead. Any other token the API s
 The dashboard can sign users in with the identity provider of your organisation, for example Keycloak, Dex, Entra ID or Google. It then hands the user's ID token to the API server, which must trust the same issuer:
 
 1. **Register the dashboard as a client** at the provider, with the redirect URL `https://<dashboard>/api/oidc/callback` and the scopes `openid profile email groups offline_access` (`offline_access` gives refresh tokens, so users stay signed in).
-2. **Let the API server trust the provider.** With K3s, on every server node in `/etc/rancher/k3s/config.yaml`, then restart K3s one server after the other:
+2. **Let the API server trust the provider.** With K3s, on every server node in `/etc/rancher/k3s/config.yaml`, then restart K3s one server after the other. With RKE2 the same in `/etc/rancher/rke2/config.yaml`, then restart `rke2-server`:
 
    ```yaml
    kube-apiserver-arg:
@@ -100,7 +100,9 @@ The dashboard can sign users in with the identity provider of your organisation,
      # - oidc-ca-file=/etc/rancher/k3s/oidc-ca.crt   # for a provider with a private CA
    ```
 
-   Other distributions set the same `kube-apiserver` flags, or a structured `AuthenticationConfiguration`.
+   With kubeadm, add the same flags on every control plane node to `/etc/kubernetes/manifests/kube-apiserver.yaml`, as `--oidc-issuer-url=…` and so on; the kubelet restarts the API server by itself. A CA file must lie under `/etc/kubernetes/pki`, which is mounted into the API server. Add the flags to `apiServer.extraArgs` in the ConfigMap `kubeadm-config` of `kube-system` as well, so that `kubeadm upgrade` keeps them; a new cluster sets them there in its `ClusterConfiguration`.
+
+   Instead of the flags, a structured `AuthenticationConfiguration` works as well.
 3. **Grant roles** to the users or groups of the provider, with the prefix:
 
    ```bash
@@ -174,7 +176,7 @@ The dashboard speaks English and German. It follows the language of the browser;
 helm upgrade dashboard oci://ghcr.io/kybernate/charts/dashboard --namespace kybernate-system
 ```
 
-With K3s, delete the installation job to pick up a new release: `kubectl -n kube-system delete job helm-install-dashboard`.
+With the Helm controller of K3s or RKE2, delete the installation job to pick up a new release: `kubectl -n kube-system delete job helm-install-dashboard`.
 
 ## Uninstall
 
@@ -182,4 +184,4 @@ With K3s, delete the installation job to pick up a new release: `kubectl -n kube
 helm uninstall dashboard --namespace kybernate-system
 ```
 
-With K3s: `sudo k3s kubectl -n kube-system delete helmchart dashboard`. Reservations stay, they belong to the `GPUNode` resources.
+With the Helm controller of K3s or RKE2: `kubectl -n kube-system delete helmchart dashboard`. Reservations stay, they belong to the `GPUNode` resources.
