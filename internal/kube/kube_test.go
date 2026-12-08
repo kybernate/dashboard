@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
@@ -220,7 +221,8 @@ func TestModels(t *testing.T) {
 		return &unstructured.Unstructured{Object: map[string]any{
 			"apiVersion": "kybernate.io/v1alpha1", "kind": "Model",
 			"metadata": map[string]any{"namespace": ns, "name": name},
-			"spec":     map[string]any{"nodeName": "gpu-01", "maxStandby": int64(2)},
+			"spec": map[string]any{"nodeName": "gpu-01", "maxStandby": int64(2), "servedNames": []any{"Qwen/Qwen3-8B"},
+				"access": map[string]any{"apiKeys": []any{map[string]any{"name": "chat", "sha256": strings.Repeat("ab", 32)}}}},
 			"status": map[string]any{"phase": "Ready", "replicas": int64(1), "standbys": int64(1),
 				"nodes": []any{map[string]any{"name": "gpu-01", "phase": "Ready", "image": "b-1", "replicas": int64(1),
 					"plan": map[string]any{"standby": int64(1), "reason": "standby added"}}},
@@ -238,6 +240,14 @@ func TestModels(t *testing.T) {
 	if m := list[1]; m.Spec.NodeName != "gpu-01" || len(m.Status.Nodes) != 1 || m.Status.Nodes[0].Plan.Standby != 1 ||
 		m.Status.LastActivation.Node != "gpu-01" || m.Status.LastActivation.Source != "Standby" || m.Status.LastActivation.Evicted[0] != "ml/other" {
 		t.Fatalf("model = %+v", m)
+	}
+	if keys := list[1].Spec.Access.APIKeys; len(keys) != 1 || keys[0].Name != "chat" {
+		t.Fatalf("api keys = %+v", keys)
+	}
+	// The hashes of the keys never reach the browser.
+	b, _ := json.Marshal(list[1])
+	if strings.Contains(string(b), "abab") || strings.Contains(string(b), "sha256") {
+		t.Fatalf("the model carries the hash of a key: %s", b)
 	}
 }
 
