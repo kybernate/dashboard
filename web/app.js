@@ -44,7 +44,9 @@
       whyReadOnly: 'Read only: changing reservations needs the role kybernate-editor',
       whyMig: 'Kybernate does not support MIG yet', whyHeld: p => `Reserve now: the GPU joins the pool once ${p} has ended`,
       sideNode: 'Node', sideDriver: 'Driver', sideCuda: 'CUDA', sideInventory: 'Inventory', sideAgent: 'Agent',
-      sidePlugin: 'Device plugin', sideCdi: 'CDI', sideReady: 'ready', sideNoReport: 'no report', sideOff: 'off',
+      sidePlugin: 'Device plugin', sideCdi: 'CDI', sideRuntime: 'containerd', sideReady: 'ready', sideNoReport: 'no report', sideOff: 'off',
+      profileFormat: 'Image format',
+      mNames: list => `Names for clients: ${list}`, mKeys: list => `API keys: ${list}`, mNoKeys: 'No API keys',
       sidePods: 'Pods on GPUs', sideNoPods: 'No pod holds a GPU of this node.',
       kpiWorkloads: 'workloads hot · warm', stLeased: 'Leased', tagLeased: 'LEASED',
       cardLeased: 'Leased to a Kybernate workload', legendLeased: 'Leased',
@@ -148,7 +150,9 @@
       whyReadOnly: 'Nur lesen: Reservierungen ändern erfordert die Rolle kybernate-editor',
       whyMig: 'Kybernate unterstützt MIG noch nicht', whyHeld: p => `Jetzt reservieren: Die GPU kommt in den Pool, sobald ${p} beendet ist`,
       sideNode: 'Node', sideDriver: 'Treiber', sideCuda: 'CUDA', sideInventory: 'Inventar', sideAgent: 'Agent',
-      sidePlugin: 'Device-Plugin', sideCdi: 'CDI', sideReady: 'bereit', sideNoReport: 'keine Meldung', sideOff: 'aus',
+      sidePlugin: 'Device-Plugin', sideCdi: 'CDI', sideRuntime: 'containerd', sideReady: 'bereit', sideNoReport: 'keine Meldung', sideOff: 'aus',
+      profileFormat: 'Abbildformat',
+      mNames: list => `Namen für Clients: ${list}`, mKeys: list => `API-Keys: ${list}`, mNoKeys: 'Keine API-Keys',
       sidePods: 'Pods auf GPUs', sideNoPods: 'Kein Pod belegt eine GPU dieses Nodes.',
       kpiWorkloads: 'Workloads hot · warm', stLeased: 'Geleast', tagLeased: 'GELEAST',
       cardLeased: 'An einen Kybernate-Workload geleast', legendLeased: 'Geleast',
@@ -592,7 +596,7 @@
   function condCell(node, type) {
     const c = condition(node, type);
     if (!c) return `<dd>${esc(t('sideOff'))}</dd>`;
-    return c.status === 'True' ? `<dd>${esc(t('sideReady'))}</dd>` : `<dd class="bad">${esc(c.reason)}</dd>`;
+    return c.status === 'True' ? `<dd>${esc(t('sideReady'))}</dd>` : `<dd class="bad" title="${esc(c.message || '')}">${esc(c.reason)}</dd>`;
   }
 
   function renderSide() {
@@ -608,7 +612,10 @@
       <dt>${esc(t('sideAgent'))}</dt><dd class="${agentOK ? '' : 'bad'}">${esc(agentOK ? t('sideReady') : (inv ? inv.reason : t('sideNoReport')))}</dd>
       <dt>${esc(t('sidePlugin'))}</dt>${condCell(node, 'DevicePluginReady')}
       <dt>${esc(t('sideCdi'))}</dt>${condCell(node, 'CDIReady')}
+      <dt>${esc(t('sideRuntime'))}</dt>${condCell(node, 'RuntimeReady')}
     </dl>`;
+    const rt = condition(node, 'RuntimeReady');
+    if (rt && rt.status !== 'True' && rt.message) h += `<p class="mcard-msg">${esc(rt.message)}</p>`;
 
     const pods = new Map();
     for (const g of gpusOf(node)) {
@@ -687,7 +694,8 @@
     h += `<dt>Kernel</dt><dd class="mono">${esc(p.kernel || '–')}</dd>
       <dt>Driver</dt><dd class="mono">${esc(p.driver || '–')}</dd>
       <dt>GPU</dt><dd class="mono">${esc((p.gpuChips || []).join(', ') || '–')}</dd>
-      <dt>CPU</dt><dd>${esc(t('profileCpu', p.cpu || '–', p.cpus || 0, p.thermalThrottleCPUs || 0))}</dd></dl>`;
+      <dt>CPU</dt><dd>${esc(t('profileCpu', p.cpu || '–', p.cpus || 0, p.thermalThrottleCPUs || 0))}</dd>
+      <dt>${esc(t('profileFormat'))}</dt><dd class="mono">${esc(p.imageFormat || '–')}</dd></dl>`;
     const same = state.nodes.filter(n => n.name !== node.name && n.status && n.status.profile && n.status.profile.hash === p.hash).map(n => n.name);
     if (p.complete) h += `<p class="md-note">${esc(same.length ? t('profileSame', same.join(', ')) : t('profileAlone'))}</p>`;
     const ts = (node.status.transfers || []).slice(0, 5);
@@ -887,6 +895,17 @@
     return `<button type="button" class="md-btn ${cls}" ${attrs}${why || busy ? ' disabled' : ''}${why ? ` title="${esc(why)}"` : ''}>${esc(label)}</button>`;
   }
 
+  // The names clients send in the field model: every served name with the
+  // namespace. The gateway may serve them without the namespace as well.
+  function clientNames(m) {
+    const spec = m.spec || {};
+    const names = [m.name, ...(spec.servedNames || []).filter(n => n && n !== m.name)];
+    return names.map(n => `${m.namespace}/${n}`);
+  }
+  function keyNames(m) {
+    return (((m.spec || {}).access || {}).apiKeys || []).map(k => k.name);
+  }
+
   function renderModelDetail() {
     const box = $('model-detail');
     const m = selModel();
@@ -911,7 +930,9 @@
         ${m.managedBy ? `<span class="md-badge">${esc(t('whyManaged', m.managedBy))}</span>` : ''}
         <span class="sub">${esc(t('mSummary', st.replicas || 0, st.standbys || 0, st.queued || 0))}</span>
       </div>
-      ${st.message ? `<p class="mcard-msg">${esc(st.message)}</p>` : ''}`;
+      ${st.message ? `<p class="mcard-msg">${esc(st.message)}</p>` : ''}
+      <p class="md-note">${esc(t('mNames', clientNames(m).join(', ')))}</p>
+      <p class="md-note">${esc(keyNames(m).length ? t('mKeys', keyNames(m).join(', ')) : t('mNoKeys'))}</p>`;
 
     const why = whyNot(m, false);
     const la = st.lastAction;

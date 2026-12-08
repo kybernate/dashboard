@@ -52,7 +52,8 @@ type NodeProfile struct {
 	CPUs                int32    `json:"cpus,omitempty"`
 	ThermalThrottleCPUs int32    `json:"thermalThrottleCPUs"`
 	Powercap            bool     `json:"powercap"`
-	Kybernate           string   `json:"kybernate,omitempty"`
+	// ImageFormat is the version of the format of Kybernate's images.
+	ImageFormat int32 `json:"imageFormat,omitempty"`
 }
 
 // ImageTransfer is a push of an image to the registry or a fetch from it.
@@ -240,6 +241,7 @@ type ModelSpec struct {
 	NodeName           string         `json:"nodeName,omitempty"`
 	Placement          ModelPlacement `json:"placement,omitempty"`
 	ServedNames        []string       `json:"servedNames,omitempty"`
+	Access             ModelAccess    `json:"access,omitempty"`
 	MinReplicas        int32          `json:"minReplicas,omitempty"`
 	MaxReplicas        int32          `json:"maxReplicas,omitempty"`
 	MinStandby         int32          `json:"minStandby,omitempty"`
@@ -249,6 +251,17 @@ type ModelSpec struct {
 	Priority           *int32         `json:"priority,omitempty"`
 	// Template is the pod of the inference server, shown as it is.
 	Template map[string]any `json:"template,omitempty"`
+}
+
+// ModelAccess holds the names of the API keys of a model. Their hashes are
+// left out on purpose: the dashboard never shows them.
+type ModelAccess struct {
+	APIKeys []APIKeyName `json:"apiKeys,omitempty"`
+}
+
+// APIKeyName is the name of one API key.
+type APIKeyName struct {
+	Name string `json:"name"`
 }
 
 // ModelPlacement chooses the nodes a model may run on.
