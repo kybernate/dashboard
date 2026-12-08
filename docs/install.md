@@ -138,11 +138,18 @@ auth:
     enabled: true
     userHeader: X-Forwarded-User      # oauth2-proxy: --pass-user-headers
     groupsHeader: X-Forwarded-Groups
-    trustedCIDRs: [10.42.0.0/16]       # where the proxy runs, for example its pod network
-    secretName: dashboard-proxy        # optional: the proxy sends the key secret in X-Kybernate-Proxy-Secret
+    secretName: dashboard-proxy        # the proxy sends the key secret in X-Kybernate-Proxy-Secret
+    trustedCIDRs: []                   # optional in addition: the addresses the proxy sends from
+    networkPolicy:
+      enabled: true                    # only the proxy reaches the dashboard
+      from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: auth}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: oauth2-proxy}
 ```
 
-The chart then gives the dashboard a ServiceAccount that may impersonate every user and group. **Whoever can send the headers to the dashboard can act as anyone**, so the dashboard accepts them only from `trustedCIDRs` or with the shared secret, and the chart refuses to install without either. Make sure only the proxy reaches the dashboard, for example with a NetworkPolicy, and do not expose the dashboard's Service directly. The dashboard never impersonates the group `system:masters`.
+The chart then gives the dashboard a ServiceAccount that may impersonate every user and group. **Whoever can send the headers to the dashboard can act as anyone.** The dashboard therefore needs the shared secret from the proxy with every request, and the chart refuses to install without it. A pod network in `trustedCIDRs` is no protection on its own: every other pod of the cluster sends from it as well. Only a proxy in the dashboard's own pod may do without the secret, with nothing but loopback addresses (`127.0.0.1`) in `trustedCIDRs`. Turn on the NetworkPolicy, or make sure otherwise that only the proxy reaches the dashboard, and do not expose the dashboard's Service directly. The dashboard never acts for users or groups of Kubernetes itself, those starting with `system:`.
 
 ## Using the dashboard
 

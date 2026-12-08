@@ -104,6 +104,11 @@ func TestOIDCSignIn(t *testing.T) {
 	if res.Request.URL.Query().Get("error") == "" {
 		t.Fatal("a callback without a started sign-in was accepted")
 	}
+	// The text of a crafted callback never reaches the page.
+	res, _ = http.Get(srv.URL + "/api/oidc/callback?error=x&error_description=paste+your+token+at+evil.example")
+	if msg := res.Request.URL.Query().Get("error"); msg == "" || strings.Contains(msg, "evil") {
+		t.Fatalf("callback error shown: %q", msg)
+	}
 }
 
 func TestOIDCRenewsExpiredTokens(t *testing.T) {

@@ -15,8 +15,12 @@ data:
 ---
 {{- end }}
 {{- if .Values.auth.proxy.enabled }}
-{{- if and (not .Values.auth.proxy.trustedCIDRs) (not .Values.auth.proxy.secretName) }}
-{{- fail "auth.proxy needs trustedCIDRs or secretName; without them anyone could act as anyone" }}
+{{- $loopbackOnly := gt (len .Values.auth.proxy.trustedCIDRs) 0 }}
+{{- range .Values.auth.proxy.trustedCIDRs }}
+{{- if not (or (hasPrefix "127." .) (eq . "::1") (eq . "::1/128")) }}{{ $loopbackOnly = false }}{{ end }}
+{{- end }}
+{{- if and (not .Values.auth.proxy.secretName) (not $loopbackOnly) }}
+{{- fail "auth.proxy needs secretName, unless the proxy runs in the dashboard's pod and trustedCIDRs holds only loopback addresses; otherwise every pod of a trusted network could act as anyone" }}
 {{- end }}
 apiVersion: v1
 kind: ServiceAccount
@@ -26,7 +30,8 @@ metadata:
     {{- include "dashboard.labels" . | nindent 4 }}
 ---
 # Behind an authenticating proxy, the dashboard acts for the users the
-# proxy names. It refuses to impersonate the group system:masters.
+# proxy names. It refuses to impersonate users and groups of Kubernetes
+# itself (system:*).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

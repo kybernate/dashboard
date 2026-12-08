@@ -111,6 +111,7 @@ func run(log *slog.Logger, o options) error {
 		Addr:              o.listen,
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return base },
 	}
 

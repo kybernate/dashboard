@@ -187,7 +187,7 @@ func (s *Server) oidcLogin(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
-	c := cookie(r, pendingCookie, sealedPending, 600)
+	c := cookie(r, pendingCookie, sealedPending, 600) // #nosec G124 -- HttpOnly, Lax for the redirect back, Secure behind TLS
 	c.SameSite = http.SameSiteLaxMode // the provider redirects back cross-site
 	c.Path = "/api/oidc/"
 	http.SetCookie(w, c)
@@ -203,17 +203,20 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	fail := func(msg string) {
 		http.Redirect(w, r, "/?error="+url.QueryEscape(msg), http.StatusFound)
 	}
-	if e := r.URL.Query().Get("error"); e != "" {
-		fail("the identity provider refused: " + e + " " + r.URL.Query().Get("error_description"))
-		return
-	}
+	// Only a sign-in started here gets an answer about the provider: the
+	// callback could be any link, and its text would show on this page.
 	var pending auth.Pending
 	c, err := r.Cookie(pendingCookie)
 	if err != nil || s.Sealer.Open(c.Value, &pending) != nil {
 		fail("the sign-in took too long or was started elsewhere; start again")
 		return
 	}
-	gone := cookie(r, pendingCookie, "", -1)
+	if e := r.URL.Query().Get("error"); e != "" {
+		s.Log.Info("the identity provider refused a sign-in", "error", e, "description", r.URL.Query().Get("error_description"))
+		fail("the identity provider refused the sign-in")
+		return
+	}
+	gone := cookie(r, pendingCookie, "", -1) // #nosec G124 -- deletes the cookie
 	gone.Path = "/api/oidc/"
 	http.SetCookie(w, gone)
 	sess, err := s.OIDC.Finish(r.Context(), pending, r.URL.Query().Get("state"), r.URL.Query().Get("code"))
@@ -630,7 +633,9 @@ func tokenCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 }
 
 func cookie(r *http.Request, name, value string, maxAge int) *http.Cookie {
-	return &http.Cookie{
+	// Secure whenever the browser reaches the dashboard over TLS; plain
+	// HTTP stays possible for kubectl port-forward.
+	return &http.Cookie{ // #nosec G124 -- HttpOnly, SameSite=Strict, Secure behind TLS
 		Name:     name,
 		Value:    value,
 		Path:     "/",
@@ -677,6 +682,9 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
+		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			h.Set("Cache-Control", "no-store")
 		} else {
