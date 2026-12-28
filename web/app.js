@@ -271,6 +271,8 @@
     lastJSON: '',
     timer: null,
     events: null,
+    retry: null, // timer that opens the event stream again
+    retryMs: 0,
     live: 'off', // off | live | reconnecting | polling
     mode: 'nodes', // nodes | models
     selModel: null,
@@ -1058,7 +1060,7 @@
       state.mMsgError = true;
     } finally {
       state.mBusy.delete(id);
-      if (!state.events) setTimeout(refresh, 1500);
+      if (state.live !== 'live') setTimeout(refresh, 1500);
       render();
     }
   }
@@ -1144,6 +1146,8 @@
     $('mode-bar').hidden = true;
     $('models-app').hidden = true;
     state.nodes = [];
+    state.workloads = [];
+    state.models = [];
     state.lastJSON = '';
     state.live = 'off';
     renderHeader();
@@ -1172,7 +1176,7 @@
     $('login').hidden = true;
     renderHeader();
     await refresh();
-    startUpdates();
+    if (state.session) startUpdates(); // the session may have ended meanwhile
   }
 
   /* ---------- Data ---------- */
@@ -1189,8 +1193,9 @@
 
   async function refresh() {
     try {
-      const [data, wl, ms] = await Promise.all([api('/api/gpunodes'), api('/api/workloads').catch(() => ({ items: [] })), api('/api/models').catch(() => ({ items: [] }))]);
-      applyItems((data && data.items) || [], (wl && wl.items) || [], (ms && ms.items) || []);
+      const [data, wl, ms] = await Promise.all([api('/api/gpunodes'), api('/api/workloads').catch(() => null), api('/api/models').catch(() => null)]);
+      // A list that could not be read keeps what the page shows.
+      applyItems((data && data.items) || [], wl && wl.items, ms && ms.items);
     } catch (e) {
       handleError(e);
     }
@@ -1206,44 +1211,62 @@
     setMsg(e.message, true);
   }
 
-  // Live updates through server-sent events. If the browser cannot keep the
-  // stream open, the dashboard falls back to polling.
+  // Live updates through server-sent events. While the stream does not work,
+  // the dashboard polls and keeps trying to open it again: the browser does
+  // so by itself only after a lost connection, not after an error status.
+  const RETRY_MIN_MS = 2000;
+  const RETRY_MAX_MS = 60000;
   function startUpdates() {
     stopUpdates();
     if (!window.EventSource) { startPolling(); return; }
+    openStream();
+  }
+
+  function openStream() {
     const es = new EventSource('/api/gpunodes/events');
     state.events = es;
     let failures = 0;
     es.addEventListener('gpunodes', e => {
       failures = 0;
+      state.retryMs = 0;
+      if (state.timer) { clearInterval(state.timer); state.timer = null; }
       if (state.live !== 'live') { state.live = 'live'; renderHeader(); }
       try { const d = JSON.parse(e.data); applyItems(d.items || [], d.workloads || [], d.models || []); } catch { /* ignore a broken event */ }
     });
     es.onerror = async () => {
       failures++;
-      state.live = 'reconnecting';
-      renderHeader();
+      if (es.readyState === EventSource.CLOSED || failures >= 3) {
+        es.close();
+        state.events = null;
+        startPolling();
+        state.retryMs = Math.min(RETRY_MAX_MS, state.retryMs ? 2 * state.retryMs : RETRY_MIN_MS);
+        state.retry = setTimeout(openStream, state.retryMs);
+      } else if (!state.timer) {
+        state.live = 'reconnecting';
+        renderHeader();
+      }
       try {
         await api('/api/session');
       } catch (err) {
-        if (err.status === 401) { showLogin(t('sessionEnded')); return; }
+        if (err.status === 401 && state.session) showLogin(t('sessionEnded'));
       }
-      if (failures >= 3) { es.close(); state.events = null; startPolling(); }
     };
   }
 
   function startPolling() {
-    if (state.timer) clearInterval(state.timer);
     state.live = 'polling';
     renderHeader();
-    state.timer = setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
+    if (!state.timer) state.timer = setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
   }
 
   function stopUpdates() {
     if (state.events) state.events.close();
     state.events = null;
-    if (state.timer) clearInterval(state.timer);
+    clearInterval(state.timer);
     state.timer = null;
+    clearTimeout(state.retry);
+    state.retry = null;
+    state.retryMs = 0;
   }
 
   async function setReservation(uuid, reserved) {
@@ -1268,7 +1291,7 @@
       state.busy.delete(uuid);
       render();
       // Without the event stream, fetch the state the node agent reports.
-      if (!state.events) setTimeout(refresh, 1200);
+      if (state.live !== 'live') setTimeout(refresh, 1200);
     }
   }
 
@@ -1285,7 +1308,7 @@
     } finally {
       state.wlBusy.delete(key);
       state.lastJSON = '';
-      if (!state.events) setTimeout(refresh, 1500);
+      if (state.live !== 'live') setTimeout(refresh, 1500);
       render();
     }
   }
@@ -1371,7 +1394,7 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.session && !state.events) refresh();
+    if (!document.hidden && state.session && state.live !== 'live') refresh();
   });
 
   /* ---------- Start ---------- */
