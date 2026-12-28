@@ -7,6 +7,18 @@ The dashboard is installed with its own Helm chart, published as an OCI artifact
 | Helm chart | `oci://ghcr.io/kybernate/charts/dashboard` |
 | Image | `ghcr.io/kybernate/dashboard` |
 
+### Verify the signatures
+
+The image and the chart are signed with [cosign](https://docs.sigstore.dev/cosign/) by the workflow that builds them, from the first release after 0.10.0 on. To check that they come from this repository:
+
+```bash
+for artifact in dashboard charts/dashboard; do
+  cosign verify "ghcr.io/kybernate/$artifact:<version>" \
+    --certificate-identity-regexp '^https://github\.com/kybernate/dashboard/\.github/workflows/ci\.yaml@refs/(heads/main|tags/v.+)$' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+done
+```
+
 ## Requirements
 
 - Kybernate is installed, see [Installing Kybernate](https://github.com/kybernate/kybernate/blob/main/docs/install/kybernate.md). The dashboard shows its `GPUNode` resources and uses its ClusterRoles `kybernate-viewer` and `kybernate-editor`.
