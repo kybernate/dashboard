@@ -9,11 +9,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -57,10 +59,22 @@ const (
 	// cookies when it is large; pendingCookie the state of a sign-in.
 	sessionCookie = "kybernate_session"
 	pendingCookie = "kybernate_oidc"
-	// sessionTTL bounds an OIDC session, also with refresh tokens.
+	// sessionTTL bounds an OIDC session from the sign-in on, also with
+	// refresh tokens.
 	sessionTTL = 12 * time.Hour
 	// cookiePart is the largest value of one cookie.
 	cookiePart = 3500
+	// maxBodyBytes is the largest request body of the API.
+	maxBodyBytes = 64 << 10
+)
+
+// Codes of a failed OIDC sign-in in /?error=. The page has a fixed text for
+// each of them and never shows the parameter itself: any link could set it.
+const (
+	signInExpired  = "expired"
+	signInRefused  = "refused"
+	signInFailed   = "failed"
+	signInTooLarge = "too-large"
 )
 
 // Server serves the dashboard.
@@ -82,6 +96,8 @@ type Server struct {
 	Static  fs.FS
 	Version string
 	Log     *slog.Logger
+
+	renewals renewals
 }
 
 // Handler returns the HTTP handler of the dashboard.
@@ -109,7 +125,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc(method+" /api/", unknown)
 	}
 	mux.Handle("GET /", http.FileServerFS(s.Static))
-	return securityHeaders(sameOrigin(mux))
+	return securityHeaders(readBody(sameOrigin(mux)))
 }
 
 type sessionBody struct {
@@ -143,7 +159,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Token string `json:"token"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, errorBody{Error: "the request is not valid JSON"})
 		return
 	}
@@ -165,6 +181,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, tokenCookie(r, base64.RawURLEncoding.EncodeToString([]byte(token)), 0))
+	// A browser is signed in with one method at a time.
+	s.clearSession(w, r)
 	s.Log.Info("user signed in", "user", body.User.Username)
 	writeJSON(w, http.StatusOK, body)
 }
@@ -188,7 +206,7 @@ func (s *Server) oidcLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := cookie(r, pendingCookie, sealedPending, 600) // #nosec G124 -- HttpOnly, Lax for the redirect back, Secure behind TLS
-	c.SameSite = http.SameSiteLaxMode // the provider redirects back cross-site
+	c.SameSite = http.SameSiteLaxMode                 // the provider redirects back cross-site
 	c.Path = "/api/oidc/"
 	http.SetCookie(w, c)
 	http.Redirect(w, r, target, http.StatusFound)
@@ -200,20 +218,20 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errorBody{Error: "OIDC is not configured"})
 		return
 	}
-	fail := func(msg string) {
-		http.Redirect(w, r, "/?error="+url.QueryEscape(msg), http.StatusFound)
+	fail := func(code string) {
+		http.Redirect(w, r, "/?error="+code, http.StatusFound)
 	}
 	// Only a sign-in started here gets an answer about the provider: the
 	// callback could be any link, and its text would show on this page.
 	var pending auth.Pending
 	c, err := r.Cookie(pendingCookie)
 	if err != nil || s.Sealer.Open(c.Value, &pending) != nil {
-		fail("the sign-in took too long or was started elsewhere; start again")
+		fail(signInExpired)
 		return
 	}
 	if e := r.URL.Query().Get("error"); e != "" {
 		s.Log.Info("the identity provider refused a sign-in", "error", e, "description", r.URL.Query().Get("error_description"))
-		fail("the identity provider refused the sign-in")
+		fail(signInRefused)
 		return
 	}
 	gone := cookie(r, pendingCookie, "", -1) // #nosec G124 -- deletes the cookie
@@ -222,32 +240,43 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	sess, err := s.OIDC.Finish(r.Context(), pending, r.URL.Query().Get("state"), r.URL.Query().Get("code"))
 	if err != nil {
 		s.Log.Warn("OIDC sign-in failed", "error", err)
-		fail(err.Error())
+		fail(signInFailed)
 		return
 	}
+	sess.Until = time.Now().Add(sessionTTL)
 	if err := s.setSession(w, r, sess); err != nil {
-		fail(err.Error())
+		s.Log.Warn("OIDC sign-in failed", "user", sess.User, "error", err)
+		if errors.Is(err, errSessionTooLarge) {
+			fail(signInTooLarge)
+		} else {
+			fail(signInFailed)
+		}
 		return
 	}
+	// A browser is signed in with one method at a time.
+	http.SetCookie(w, tokenCookie(r, "", -1))
 	s.Log.Info("user signed in through OIDC", "user", sess.User)
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
-// setSession seals an OIDC session into cookies.
+var errSessionTooLarge = errors.New("the ID token is too large for browser cookies; limit the groups in the token")
+
+// setSession seals an OIDC session into cookies, valid until its end.
 func (s *Server) setSession(w http.ResponseWriter, r *http.Request, sess auth.Session) error {
-	value, err := s.Sealer.Seal(sess, sessionTTL)
+	ttl := time.Until(sess.Until)
+	value, err := s.Sealer.Seal(sess, ttl)
 	if err != nil {
 		return err
 	}
 	parts := (len(value) + cookiePart - 1) / cookiePart
 	if parts > 3 {
-		return errors.New("the ID token is too large for browser cookies; limit the groups in the token")
+		return errSessionTooLarge
 	}
 	for i := 0; i < 3; i++ {
 		name := fmt.Sprintf("%s_%d", sessionCookie, i)
 		if i < parts {
 			end := min((i+1)*cookiePart, len(value))
-			http.SetCookie(w, cookie(r, name, value[i*cookiePart:end], int(sessionTTL.Seconds())))
+			http.SetCookie(w, cookie(r, name, value[i*cookiePart:end], max(1, int(ttl.Seconds()))))
 		} else if _, err := r.Cookie(name); err == nil {
 			http.SetCookie(w, cookie(r, name, "", -1))
 		}
@@ -273,6 +302,45 @@ func (s *Server) readSession(r *http.Request) (auth.Session, bool) {
 		return auth.Session{}, false
 	}
 	return sess, true
+}
+
+// signedInTwice reports whether a request carries a token and an OIDC
+// session. Signing in never leaves both, so it is unclear who the user is.
+func (s *Server) signedInTwice(r *http.Request) bool {
+	if s.OIDC == nil || !s.tokenLogin() {
+		return false
+	}
+	token, err := r.Cookie(CookieName)
+	if err != nil || token.Value == "" {
+		return false
+	}
+	_, err = r.Cookie(sessionCookie + "_0")
+	return err == nil
+}
+
+// renewSession returns the session with a fresh ID token, or false after
+// answering the request.
+func (s *Server) renewSession(w http.ResponseWriter, r *http.Request, sess auth.Session) (auth.Session, bool) {
+	renewed, err := s.renewals.do(r.Context(), sess, s.OIDC.Refresh)
+	switch {
+	case errors.Is(err, auth.ErrSessionEnded):
+		s.Log.Info("an OIDC session ended", "user", sess.User, "reason", err)
+		s.clearSession(w, r)
+		writeJSON(w, http.StatusUnauthorized, errorBody{Error: auth.ErrSessionEnded.Error()})
+		return auth.Session{}, false
+	case err != nil && time.Now().Before(sess.Expiry):
+		return sess, true // still valid, the next request tries again
+	case err != nil:
+		s.Log.Warn("renewing an OIDC session failed", "user", sess.User, "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, errorBody{Error: "the identity provider could not renew the session, try again"})
+		return auth.Session{}, false
+	}
+	if err := s.setSession(w, r, renewed); err != nil {
+		s.clearSession(w, r)
+		writeJSON(w, http.StatusUnauthorized, errorBody{Error: err.Error()})
+		return auth.Session{}, false
+	}
+	return renewed, true
 }
 
 func (s *Server) clearSession(w http.ResponseWriter, r *http.Request) {
@@ -317,11 +385,13 @@ func (s *Server) listGPUNodes(w http.ResponseWriter, r *http.Request, token stri
 	writeJSON(w, http.StatusOK, map[string]any{"items": nodes})
 }
 
-// Timing of the event stream. Variables so that tests can shorten them.
+// Timing of the event stream and of request bodies. Variables so that tests can shorten them.
 var (
 	eventDebounce     = 250 * time.Millisecond
 	eventKeepAlive    = 25 * time.Second
 	eventWatchRestart = time.Second
+	eventWriteTimeout = 30 * time.Second
+	bodyReadTimeout   = 15 * time.Second
 )
 
 // gpuNodeEvents streams the GPUNodes and the GPUWorkloads as server-sent
@@ -330,8 +400,7 @@ var (
 // every other request. When the token expires, the stream ends and the
 // browser's reconnect fails with 401.
 func (s *Server) gpuNodeEvents(w http.ResponseWriter, r *http.Request, token string) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		writeJSON(w, http.StatusInternalServerError, errorBody{Error: "streaming is not supported"})
 		return
 	}
@@ -345,20 +414,30 @@ func (s *Server) gpuNodeEvents(w http.ResponseWriter, r *http.Request, token str
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+	// A client that stops reading ends its stream instead of blocking it.
+	ctl := http.NewResponseController(w)
+	deadline := func() { _ = ctl.SetWriteDeadline(time.Now().Add(eventWriteTimeout)) }
+	defer func() { _ = ctl.SetWriteDeadline(time.Time{}) }()
 
 	send := func(payload map[string]any) bool {
 		raw, err := json.Marshal(payload)
 		if err != nil {
 			return false
 		}
+		deadline()
 		if _, err := fmt.Fprintf(w, "event: gpunodes\ndata: %s\n\n", raw); err != nil {
 			return false
 		}
-		flusher.Flush()
-		return true
+		return ctl.Flush() == nil
 	}
 	if !send(snapshot) {
 		return
+	}
+
+	beat := func() bool {
+		deadline()
+		_, err := fmt.Fprint(w, ": keep-alive\n\n")
+		return err == nil && ctl.Flush() == nil
 	}
 
 	keepAlive := time.NewTicker(eventKeepAlive)
@@ -369,7 +448,7 @@ func (s *Server) gpuNodeEvents(w http.ResponseWriter, r *http.Request, token str
 			s.Log.Warn("watching GPUNodes failed", "error", err)
 			return
 		}
-		cont := s.streamChanges(ctx, watchers, keepAlive.C, w, flusher, token, send)
+		cont := s.streamChanges(ctx, watchers, keepAlive.C, beat, token, send)
 		for _, wt := range watchers {
 			wt.Stop()
 		}
@@ -418,7 +497,7 @@ func (s *Server) watchAll(ctx context.Context, token string) ([]watch.Interface,
 
 // streamChanges sends a snapshot after changes until a watch ends. It
 // returns false if the client is gone or the lists cannot be read.
-func (s *Server) streamChanges(ctx context.Context, watchers []watch.Interface, keepAlive <-chan time.Time, w http.ResponseWriter, flusher http.Flusher, token string, send func(map[string]any) bool) bool {
+func (s *Server) streamChanges(ctx context.Context, watchers []watch.Interface, keepAlive <-chan time.Time, beat func() bool, token string, send func(map[string]any) bool) bool {
 	changed := make(chan struct{}, 1)
 	ended := make(chan struct{}, len(watchers))
 	for _, wt := range watchers {
@@ -440,10 +519,9 @@ func (s *Server) streamChanges(ctx context.Context, watchers []watch.Interface, 
 		case <-ended:
 			return true
 		case <-keepAlive:
-			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
+			if !beat() {
 				return false
 			}
-			flusher.Flush()
 		case <-changed:
 			if debounce == nil {
 				debounce = time.After(eventDebounce)
@@ -478,7 +556,7 @@ func (s *Server) modelAction(w http.ResponseWriter, r *http.Request, token strin
 		Action string `json:"action"`
 		Value  string `json:"value"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || req.Action == "" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Action == "" {
 		writeJSON(w, http.StatusBadRequest, errorBody{Error: `the body must be {"action": "wake"|"end-replica"|"end-idle"|"build", "value": "…"}`})
 		return
 	}
@@ -494,10 +572,10 @@ func (s *Server) modelAction(w http.ResponseWriter, r *http.Request, token strin
 // changeModel changes the bounds or the nodes of a model.
 func (s *Server) changeModel(w http.ResponseWriter, r *http.Request, token string) {
 	var change kube.ModelChange
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&change); err != nil {
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: "the body may only set minReplicas, maxReplicas, minStandby, maxStandby and nodeNames: " + err.Error()})
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: "the body may only set minReplicas, maxReplicas, minStandby, maxStandby and nodeNames, with the generation: " + err.Error()})
 		return
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
@@ -523,7 +601,7 @@ func (s *Server) setWorkloadState(w http.ResponseWriter, r *http.Request, token 
 	var req struct {
 		State string `json:"state"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, errorBody{Error: `the body must be {"state": "Running"|"Suspended"|"Disk"|"Exported"}`})
 		return
 	}
@@ -540,7 +618,7 @@ func (s *Server) setReservation(w http.ResponseWriter, r *http.Request, token st
 	var req struct {
 		Reserved *bool `json:"reserved"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || req.Reserved == nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Reserved == nil {
 		writeJSON(w, http.StatusBadRequest, errorBody{Error: `the body must be {"reserved": true|false}`})
 		return
 	}
@@ -571,19 +649,17 @@ func (s *Server) withToken(h func(http.ResponseWriter, *http.Request, string)) h
 				return
 			}
 		}
+		if s.signedInTwice(r) {
+			http.SetCookie(w, tokenCookie(r, "", -1))
+			s.clearSession(w, r)
+			writeJSON(w, http.StatusUnauthorized, errorBody{Error: "signed in with a token and through OIDC at once, sign in again"})
+			return
+		}
 		if sess, ok := s.readSession(r); ok {
 			if time.Until(sess.Expiry) < 30*time.Second {
-				renewed, err := s.OIDC.Refresh(r.Context(), sess)
-				if err != nil {
-					s.clearSession(w, r)
-					writeJSON(w, http.StatusUnauthorized, errorBody{Error: err.Error()})
+				if sess, ok = s.renewSession(w, r, sess); !ok {
 					return
 				}
-				if err := s.setSession(w, r, renewed); err != nil {
-					writeJSON(w, http.StatusUnauthorized, errorBody{Error: err.Error()})
-					return
-				}
-				sess = renewed
 			}
 			h(w, r, sess.IDToken)
 			return
@@ -650,6 +726,34 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// readBody reads the body of a request before it is handled, with a limit
+// and a deadline, so that nobody can hold a connection by sending slowly.
+func readBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength == 0 || r.Body == nil || r.Body == http.NoBody {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctl := http.NewResponseController(w)
+		_ = ctl.SetReadDeadline(time.Now().Add(bodyReadTimeout))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+		if err != nil {
+			status, msg := http.StatusRequestTimeout, "the request body did not arrive in time"
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				status, msg = http.StatusRequestEntityTooLarge, "the request body is too large"
+			}
+			w.Header().Set("Connection", "close")
+			writeJSON(w, status, errorBody{Error: msg})
+			return
+		}
+		// The deadline would also end a request that takes longer to handle.
+		_ = ctl.SetReadDeadline(time.Time{})
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		next.ServeHTTP(w, r)
+	})
 }
 
 // sameOrigin rejects requests that change something unless they carry

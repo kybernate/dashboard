@@ -88,6 +88,12 @@
       msgReleased: (g, n) => `GPU ${g} on ${n} is available to regular pods again.`,
       msgFailed: (g, e) => `GPU ${g} could not be changed: ${e}`,
       sessionEnded: 'Your session has ended. Sign in again.',
+      signInError: {
+        expired: 'The sign-in took too long or was started elsewhere. Start again.',
+        refused: 'The identity provider refused the sign-in.',
+        failed: 'The sign-in failed. The log of the dashboard shows the reason.',
+        'too-large': 'Your ID token is too large for browser cookies. Ask your administrator to limit the groups in the token.',
+      },
       sideModels: 'Models', sideNoModels: 'No model on this node.',
       modelPhase: { Pending: 'Pending', Building: 'Building', Ready: 'Ready', Failed: 'Failed', Unavailable: 'Unavailable' },
       mdReplicas: (r, s, p) => `${r} running · ${s} standby · plan ${p}`, mdQueued: n => `${n} waiting`,
@@ -194,6 +200,12 @@
       msgReleased: (g, n) => `GPU ${g} auf ${n} steht regulären Pods wieder zur Verfügung.`,
       msgFailed: (g, e) => `GPU ${g} konnte nicht geändert werden: ${e}`,
       sessionEnded: 'Deine Sitzung ist abgelaufen. Bitte melde dich neu an.',
+      signInError: {
+        expired: 'Die Anmeldung hat zu lange gedauert oder wurde woanders gestartet. Beginne sie neu.',
+        refused: 'Der Identitätsanbieter hat die Anmeldung abgelehnt.',
+        failed: 'Die Anmeldung ist fehlgeschlagen. Den Grund zeigt das Log des Dashboards.',
+        'too-large': 'Dein ID-Token ist zu groß für Browser-Cookies. Bitte die Administration, die Gruppen im Token zu begrenzen.',
+      },
       sideModels: 'Modelle', sideNoModels: 'Kein Modell auf diesem Node.',
       modelPhase: { Pending: 'Wartet', Building: 'Abbild entsteht', Ready: 'Bereit', Failed: 'Fehler', Unavailable: 'Nicht verfügbar' },
       mdReplicas: (r, s, p) => `${r} aktiv · ${s} in Bereitschaft · Plan ${p}`, mdQueued: n => `${n} wartend`,
@@ -1365,10 +1377,11 @@
   /* ---------- Start ---------- */
   applyStaticTexts();
   (async () => {
-    // A failed OIDC sign-in comes back with ?error=.
-    const params = new URLSearchParams(location.search);
-    const signInError = params.get('error') || '';
-    if (signInError) history.replaceState(null, '', location.pathname);
+    // A failed OIDC sign-in comes back with a code in ?error=. Any link can
+    // carry the parameter, so the page shows only texts of its own.
+    const code = new URLSearchParams(location.search).get('error');
+    const signInError = code ? (Object.hasOwn(t('signInError'), code) ? t('signInError')[code] : t('signInError').failed) : '';
+    if (code) history.replaceState(null, '', location.pathname);
     try {
       state.session = await api('/api/session');
       await showApp();

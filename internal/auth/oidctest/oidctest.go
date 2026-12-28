@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
@@ -27,11 +28,23 @@ type Provider struct {
 	User   string
 	Groups []string
 	TTL    time.Duration
+	// Rotate accepts the refresh token only once. Down fails renewals as if
+	// the provider had an outage.
+	Rotate bool
+	Down   atomic.Bool
 
 	key    *rsa.PrivateKey
 	mu     sync.Mutex
 	codes  map[string]string // code -> PKCE challenge
 	Issued int
+	// refreshed counts the uses of the refresh token.
+	refreshed int
+}
+
+func oauthError(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
 
 // New starts a provider.
@@ -72,7 +85,7 @@ func New() *Provider {
 			id, secret = r.Form.Get("client_id"), r.Form.Get("client_secret")
 		}
 		if id != p.ClientID || secret != p.ClientSecret {
-			http.Error(w, `{"error":"invalid_client"}`, http.StatusUnauthorized)
+			oauthError(w, http.StatusUnauthorized, "invalid_client")
 			return
 		}
 		switch r.Form.Get("grant_type") {
@@ -83,16 +96,24 @@ func New() *Provider {
 			p.mu.Unlock()
 			sum := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
 			if !ok || base64.RawURLEncoding.EncodeToString(sum[:]) != challenge {
-				http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+				oauthError(w, http.StatusBadRequest, "invalid_grant")
 				return
 			}
 		case "refresh_token":
-			if r.Form.Get("refresh_token") != "refresh-"+p.User {
-				http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
+			if p.Down.Load() {
+				http.Error(w, "maintenance", http.StatusServiceUnavailable)
+				return
+			}
+			p.mu.Lock()
+			ok := r.Form.Get("refresh_token") == "refresh-"+p.User && (!p.Rotate || p.refreshed == 0)
+			p.refreshed++
+			p.mu.Unlock()
+			if !ok {
+				oauthError(w, http.StatusBadRequest, "invalid_grant")
 				return
 			}
 		default:
-			http.Error(w, `{"error":"unsupported_grant_type"}`, http.StatusBadRequest)
+			oauthError(w, http.StatusBadRequest, "unsupported_grant_type")
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

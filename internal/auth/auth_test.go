@@ -129,11 +129,12 @@ func TestOIDCFlow(t *testing.T) {
 	if sess.User != "alice" || sess.IDToken == "" || sess.Refresh == "" || time.Until(sess.Expiry) < 50*time.Minute {
 		t.Fatalf("session %+v", sess)
 	}
+	sess.Until = time.Now().Add(time.Hour)
 	renewed, err := o.Refresh(ctx, sess)
-	if err != nil || renewed.IDToken == "" || renewed.Refresh == "" {
+	if err != nil || renewed.IDToken == "" || renewed.Refresh == "" || !renewed.Until.Equal(sess.Until) {
 		t.Fatalf("refresh: %+v %v", renewed, err)
 	}
-	if _, err := o.Refresh(ctx, Session{}); err == nil {
+	if _, err := o.Refresh(ctx, Session{Until: sess.Until}); err == nil {
 		t.Fatal("refreshed without a refresh token")
 	}
 }

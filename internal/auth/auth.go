@@ -163,6 +163,9 @@ func (o *OIDC) Start() (string, Pending) {
 
 // Session holds the tokens of a signed-in user.
 type Session struct {
+	// Until is when the user has to sign in again. Renewing the tokens
+	// keeps it.
+	Until   time.Time `json:"u"`
 	IDToken string    `json:"i"`
 	Refresh string    `json:"r,omitempty"`
 	Expiry  time.Time `json:"e"`
@@ -181,16 +184,37 @@ func (o *OIDC) Finish(ctx context.Context, p Pending, state, code string) (Sessi
 	return o.session(ctx, tok, "")
 }
 
+// ErrSessionEnded means that a session cannot be renewed any more: the user
+// has to sign in again. Other errors of Refresh may pass.
+var ErrSessionEnded = errors.New("the session has ended, sign in again")
+
 // Refresh renews an expired ID token with the refresh token.
 func (o *OIDC) Refresh(ctx context.Context, s Session) (Session, error) {
-	if s.Refresh == "" {
-		return Session{}, errors.New("the session has expired and cannot be renewed")
+	if s.Refresh == "" || !time.Now().Before(s.Until) {
+		return Session{}, ErrSessionEnded
 	}
 	tok, err := o.config.TokenSource(o.ctx(ctx), &oauth2.Token{RefreshToken: s.Refresh, Expiry: time.Unix(1, 0)}).Token()
 	if err != nil {
+		if refreshRefused(err) {
+			return Session{}, fmt.Errorf("%w (%w)", ErrSessionEnded, err)
+		}
 		return Session{}, fmt.Errorf("renewing the session: %w", err)
 	}
-	return o.session(ctx, tok, s.Refresh)
+	renewed, err := o.session(ctx, tok, s.Refresh)
+	renewed.Until = s.Until
+	return renewed, err
+}
+
+// refreshRefused reports whether the provider does not accept the refresh
+// token any more, unlike when it cannot be reached.
+func refreshRefused(err error) bool {
+	var re *oauth2.RetrieveError
+	if !errors.As(err, &re) {
+		return false
+	}
+	// Some providers do not declare their answer as JSON, which leaves
+	// ErrorCode empty.
+	return re.ErrorCode == "invalid_grant" || (re.ErrorCode == "" && strings.Contains(string(re.Body), `"invalid_grant"`))
 }
 
 func (o *OIDC) session(ctx context.Context, tok *oauth2.Token, oldRefresh string) (Session, error) {

@@ -127,7 +127,7 @@ The dashboard can sign users in with the identity provider of your organisation,
        # caConfigMap: oidc-ca        # ConfigMap with ca.crt for a private CA
    ```
 
-The sign-in page then shows *Sign in with your organisation*. The tokens of a session live encrypted in HttpOnly cookies; the key comes from the Secret `<release>-dashboard-session`, which the chart creates once and keeps. A session lasts up to 12 hours, and the dashboard renews expired ID tokens with the refresh token.
+The sign-in page then shows *Sign in with your organisation*. The tokens of a session live encrypted in HttpOnly cookies; the key comes from the Secret `<release>-dashboard-session`, which the chart creates once and keeps. A session lasts up to 12 hours from the sign-in on. Within them, the dashboard renews expired ID tokens with the refresh token; after them, users sign in again. A browser is signed in with one method at a time: signing in with a token ends the OIDC session, and the other way round. The sign-in page names only the kind of a failure, the log of the dashboard has the details.
 
 ## 5. Behind an authenticating proxy (optional)
 

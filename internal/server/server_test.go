@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -498,5 +500,84 @@ func TestHSTSOnlyOverTLS(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Header().Get("Strict-Transport-Security") == "" {
 		t.Fatal("no HSTS behind TLS")
+	}
+}
+
+func TestSlowAndLargeBodies(t *testing.T) {
+	old := bodyReadTimeout
+	bodyReadTimeout = 100 * time.Millisecond
+	defer func() { bodyReadTimeout = old }()
+	srv := httptest.NewServer(newServer(&fakeCluster{}))
+	defer srv.Close()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_, _ = fmt.Fprintf(conn, "POST /api/login HTTP/1.1\r\nHost: x\r\n%s: 1\r\nContent-Length: 1000\r\n\r\n{", RequestHeader)
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	answer, err := io.ReadAll(conn) // until the server closes the connection
+	if err != nil || !strings.HasPrefix(string(answer), "HTTP/1.1 408 ") {
+		t.Fatalf("slow body: %q, %v", answer, err)
+	}
+	if rec := do(t, newServer(&fakeCluster{}), http.MethodPost, "/api/login", strings.Repeat("x", maxBodyBytes+1), nil, true); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("large body: %d", rec.Code)
+	}
+}
+
+// slowCluster answers later than the deadline of the request body.
+type slowCluster struct{ *fakeCluster }
+
+func (c slowCluster) WhoAmI(ctx context.Context, token string) (kube.User, error) {
+	select {
+	case <-ctx.Done():
+		return kube.User{}, ctx.Err()
+	case <-time.After(4 * bodyReadTimeout):
+		return c.fakeCluster.WhoAmI(ctx, token)
+	}
+}
+
+func TestTheBodyDeadlineDoesNotEndTheRequest(t *testing.T) {
+	old := bodyReadTimeout
+	bodyReadTimeout = 100 * time.Millisecond
+	defer func() { bodyReadTimeout = old }()
+	srv := httptest.NewServer(newServer(slowCluster{&fakeCluster{}}))
+	defer srv.Close()
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/login", strings.NewReader(`{"token":"good"}`))
+	req.Header.Set(RequestHeader, "1")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("slow API server: %d", res.StatusCode)
+	}
+}
+
+// A client that does not read its event stream must not hold it forever.
+func TestAStreamNobodyReadsEnds(t *testing.T) {
+	oldWrite, oldKeep := eventWriteTimeout, eventKeepAlive
+	eventWriteTimeout, eventKeepAlive = 200*time.Millisecond, 20*time.Millisecond
+	defer func() { eventWriteTimeout, eventKeepAlive = oldWrite, oldKeep }()
+	cluster := &fakeCluster{nodes: []kube.GPUNode{{Name: strings.Repeat("x", 32<<20)}}}
+	h := newServer(cluster)
+	cookie := login(t, h, "good")
+	ended := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r)
+		close(ended)
+	}))
+	defer srv.Close()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_, _ = fmt.Fprintf(conn, "GET /api/gpunodes/events HTTP/1.1\r\nHost: x\r\nCookie: %s=%s\r\n\r\n", cookie.Name, cookie.Value)
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the stream still runs")
 	}
 }
