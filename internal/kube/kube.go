@@ -440,7 +440,7 @@ func (c *Client) ListModels(ctx context.Context, token string) ([]Model, error) 
 			return nil, fmt.Errorf("decoding Model %s: %w", list.Items[i].GetName(), err)
 		}
 		out = append(out, Model{Namespace: list.Items[i].GetNamespace(), Name: list.Items[i].GetName(),
-			ManagedBy: managedBy(&list.Items[i]), Spec: v.Spec, Status: v.Status})
+			ManagedBy: managedBy(&list.Items[i]), Generation: list.Items[i].GetGeneration(), Spec: v.Spec, Status: v.Status})
 	}
 	slices.SortFunc(out, func(a, b Model) int {
 		if c := strings.Compare(a.Namespace, b.Namespace); c != 0 {
@@ -518,13 +518,6 @@ func (c *Client) ChangeModel(ctx context.Context, token, namespace, name string,
 		return Model{}, err
 	}
 	res := dyn.Resource(Models).Namespace(namespace)
-	obj, err := res.Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return Model{}, mapError(err)
-	}
-	if by := managedBy(obj); by != "" {
-		return Model{}, fmt.Errorf("%w: the model %s/%s is managed by %s; change it there", ErrManaged, namespace, name, by)
-	}
 	spec := map[string]any{}
 	set := func(field string, v *int32) {
 		if v != nil {
@@ -544,11 +537,27 @@ func (c *Client) ChangeModel(ctx context.Context, token, namespace, name string,
 	if len(spec) == 0 {
 		return Model{}, fmt.Errorf("%w: nothing to change", ErrInvalid)
 	}
-	patch, err := json.Marshal(map[string]any{"spec": spec, "metadata": map[string]any{"resourceVersion": obj.GetResourceVersion()}})
-	if err != nil {
-		return Model{}, err
-	}
-	updated, err := res.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
+	var updated *unstructured.Unstructured
+	// A conflict in between may be an update of the status only, so read the
+	// model again and compare its generation.
+	err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		obj, err := res.Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if by := managedBy(obj); by != "" {
+			return fmt.Errorf("%w: the model %s/%s is managed by %s; change it there", ErrManaged, namespace, name, by)
+		}
+		if change.Generation != nil && *change.Generation != obj.GetGeneration() {
+			return fmt.Errorf("%w: the settings of the model %s/%s are not the ones the change was made from", ErrConflict, namespace, name)
+		}
+		patch, err := json.Marshal(map[string]any{"spec": spec, "metadata": map[string]any{"resourceVersion": obj.GetResourceVersion()}})
+		if err != nil {
+			return err
+		}
+		updated, err = res.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
+		return err
+	})
 	if err != nil {
 		return Model{}, mapError(err)
 	}
@@ -563,5 +572,5 @@ func (c *Client) ChangeModel(ctx context.Context, token, namespace, name string,
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return Model{}, err
 	}
-	return Model{Namespace: namespace, Name: name, ManagedBy: managedBy(updated), Spec: v.Spec, Status: v.Status}, nil
+	return Model{Namespace: namespace, Name: name, ManagedBy: managedBy(updated), Generation: updated.GetGeneration(), Spec: v.Spec, Status: v.Status}, nil
 }
