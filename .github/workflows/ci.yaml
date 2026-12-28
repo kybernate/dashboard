@@ -22,10 +22,21 @@ jobs:
         run: make vet
       - name: Test
         run: make test
+      - name: Test for data races
+        run: go test -race ./...
       - name: Lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
+
+  # The runner image brings Node.js and Chrome.
+  ui:
+    name: UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test
+        run: make test-ui
 
   helm:
     name: Helm chart
@@ -43,7 +54,7 @@ jobs:
   release:
     name: Release
     if: github.event_name == 'push'
-    needs: [go, helm]
+    needs: [go, ui, helm]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -81,8 +92,8 @@ jobs:
 
   image:
     name: Image dashboard
-    needs: [go, helm, release]
-    if: ${{ !cancelled() && needs.go.result == 'success' && needs.helm.result == 'success' && needs.release.result != 'failure' }}
+    needs: [go, ui, helm, release]
+    if: ${{ !cancelled() && needs.go.result == 'success' && needs.ui.result == 'success' && needs.helm.result == 'success' && needs.release.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

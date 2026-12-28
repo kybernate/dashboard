@@ -23,6 +23,10 @@ vet:
 test:
 	go test ./...
 
+.PHONY: test-ui
+test-ui: ## Test the UI in a headless Chrome. Needs Node.js 22 or later.
+	node --test test/ui/*.test.mjs
+
 .PHONY: lint
 lint:
 	golangci-lint run
