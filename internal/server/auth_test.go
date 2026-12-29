@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/kybernate/dashboard/internal/auth"
 	"github.com/kybernate/dashboard/internal/auth/oidctest"
@@ -106,7 +107,7 @@ func TestOIDCSignIn(t *testing.T) {
 	}
 	// The text of a crafted callback never reaches the page.
 	res, _ = http.Get(srv.URL + "/api/oidc/callback?error=x&error_description=paste+your+token+at+evil.example")
-	if msg := res.Request.URL.Query().Get("error"); msg == "" || strings.Contains(msg, "evil") {
+	if msg := res.Request.URL.Query().Get("error"); msg != signInExpired {
 		t.Fatalf("callback error shown: %q", msg)
 	}
 }
@@ -122,7 +123,7 @@ func TestOIDCRenewsExpiredTokens(t *testing.T) {
 	}
 	h := authServer(cluster, func(s *Server) { s.OIDC, s.Sealer = o, sealer })
 	// An expired session with a refresh token.
-	sess := auth.Session{IDToken: "old.token.value", Refresh: "refresh-" + prov.User}
+	sess := auth.Session{IDToken: "old.token.value", Refresh: "refresh-" + prov.User, Until: time.Now().Add(sessionTTL)}
 	value, _ := sealer.Seal(sess, sessionTTL)
 	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
 	req.AddCookie(&http.Cookie{Name: sessionCookie + "_0", Value: value})
@@ -170,5 +171,157 @@ func TestForgedImpersonationTokensAreRefused(t *testing.T) {
 	h := newServer(&fakeCluster{})
 	if rec := do(t, h, http.MethodPost, "/api/login", `{"token":"kybernate-impersonate:x:{\"u\":\"admin\"}"}`, nil, true); rec.Code != http.StatusBadRequest {
 		t.Fatalf("login with an impersonation token: %d", rec.Code)
+	}
+}
+
+// oidcServer is a dashboard with OIDC and, if token, with the token sign-in.
+func oidcServer(t *testing.T, token bool) (http.Handler, *anyToken, *auth.Sealer, *oidctest.Provider) {
+	t.Helper()
+	prov := oidctest.New()
+	t.Cleanup(prov.Close)
+	cluster := &anyToken{fakeCluster: &fakeCluster{}}
+	sealer, _ := auth.NewSealer([]byte(strings.Repeat("s", 32)))
+	o := &auth.OIDC{IssuerURL: prov.URL, ClientID: prov.ClientID, ClientSecret: prov.ClientSecret, RedirectURL: "http://x/api/oidc/callback"}
+	if err := o.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return authServer(cluster, func(s *Server) { s.OIDC, s.Sealer, s.TokenLogin = o, sealer, &token }), cluster, sealer, prov
+}
+
+func sessionWith(t *testing.T, sealer *auth.Sealer, sess auth.Session) *http.Cookie {
+	t.Helper()
+	value, err := sealer.Seal(sess, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Cookie{Name: sessionCookie + "_0", Value: value}
+}
+
+func serve(h http.Handler, method, path, body string, cookies ...*http.Cookie) *http.Response {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set(RequestHeader, "1")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Result()
+}
+
+// cookies maps the names of the cookies an answer sets to whether they hold
+// a value; deleted ones map to false.
+func cookies(res *http.Response) map[string]bool {
+	out := map[string]bool{}
+	for _, c := range res.Cookies() {
+		out[c.Name] = c.MaxAge >= 0 && c.Value != ""
+	}
+	return out
+}
+
+func TestSigningInEndsTheOtherMethod(t *testing.T) {
+	h, _, sealer, _ := oidcServer(t, true)
+	session := sessionWith(t, sealer, auth.Session{IDToken: "a.b.c", Expiry: time.Now().Add(time.Hour), Until: time.Now().Add(time.Hour)})
+
+	// With a token, while an OIDC session exists.
+	set := cookies(serve(h, http.MethodPost, "/api/login", `{"token":"admin-token"}`, session))
+	if keep, ok := set[sessionCookie+"_0"]; !ok || keep || !set[CookieName] {
+		t.Fatalf("the token sign-in set %v", set)
+	}
+
+	// Through OIDC, while a token cookie exists.
+	start := serve(h, http.MethodGet, "/api/oidc/login", "")
+	back, err := http.DefaultTransport.RoundTrip(httptest.NewRequest(http.MethodGet, start.Header.Get("Location"), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = back.Body.Close() }()
+	u, _ := url.Parse(back.Header.Get("Location"))
+	token := &http.Cookie{Name: CookieName, Value: "YWRtaW4tdG9rZW4"}
+	set = cookies(serve(h, http.MethodGet, u.RequestURI(), "", start.Cookies()[0], token))
+	if keep, ok := set[CookieName]; !ok || keep || !set[sessionCookie+"_0"] {
+		t.Fatalf("the OIDC sign-in set %v", set)
+	}
+}
+
+// Browsers from before the two methods excluded each other may hold both
+// cookies. Then nobody is signed in, also not with the token once the OIDC
+// session cannot be renewed.
+func TestTwoIdentitiesAreNone(t *testing.T) {
+	h, cluster, sealer, _ := oidcServer(t, true)
+	token := &http.Cookie{Name: CookieName, Value: "YWRtaW4tdG9rZW4"}
+	session := sessionWith(t, sealer, auth.Session{IDToken: "a.b.c", Expiry: time.Now().Add(time.Hour), Until: time.Now().Add(time.Hour)})
+	res := serve(h, http.MethodGet, "/api/session", "", token, session)
+	if set := cookies(res); res.StatusCode != http.StatusUnauthorized || len(set) != 2 || set[CookieName] || set[sessionCookie+"_0"] {
+		t.Fatalf("both cookies: %d, set %v", res.StatusCode, set)
+	}
+	if cluster.last != "" {
+		t.Fatalf("the request acted with %q", cluster.last)
+	}
+}
+
+func TestRenewalKeepsTheEndOfTheSession(t *testing.T) {
+	h, _, sealer, prov := oidcServer(t, false)
+	until := time.Now().Add(10 * time.Minute)
+	old := auth.Session{IDToken: "a.b.c", Refresh: "refresh-" + prov.User, Until: until}
+	res := serve(h, http.MethodGet, "/api/session", "", sessionWith(t, sealer, old))
+	if res.StatusCode != http.StatusOK || len(res.Cookies()) != 1 {
+		t.Fatalf("renewal: %d %v", res.StatusCode, res.Cookies())
+	}
+	c := res.Cookies()[0]
+	var renewed auth.Session
+	if err := sealer.Open(c.Value, &renewed); err != nil || !renewed.Until.Equal(until) || c.MaxAge > 600 {
+		t.Fatalf("renewed until %v instead of %v, MaxAge %d, %v", renewed.Until, until, c.MaxAge, err)
+	}
+	// After its end, and without one, a session is not renewed.
+	for _, end := range []time.Time{time.Now().Add(-time.Second), {}} {
+		old.Until = end
+		res = serve(h, http.MethodGet, "/api/session", "", sessionWith(t, sealer, old))
+		if set := cookies(res); res.StatusCode != http.StatusUnauthorized || len(set) != 1 || set[sessionCookie+"_0"] {
+			t.Fatalf("until %v: %d, set %v", end, res.StatusCode, set)
+		}
+	}
+}
+
+func TestParallelRequestsRenewOnce(t *testing.T) {
+	h, _, sealer, prov := oidcServer(t, false)
+	prov.Rotate = true
+	c := sessionWith(t, sealer, auth.Session{IDToken: "a.b.c", Refresh: "refresh-" + prov.User, Until: time.Now().Add(time.Hour)})
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Go(func() {
+			if res := serve(h, http.MethodGet, "/api/session", "", c); res.StatusCode != http.StatusOK || !cookies(res)[c.Name] {
+				t.Errorf("parallel request: %d %v", res.StatusCode, cookies(res))
+			}
+		})
+	}
+	wg.Wait()
+	// So does a request that was sent before the answers arrived.
+	if res := serve(h, http.MethodGet, "/api/session", "", c); res.StatusCode != http.StatusOK {
+		t.Fatalf("late request: %d", res.StatusCode)
+	}
+}
+
+func TestAnOutageOfTheProviderKeepsTheSession(t *testing.T) {
+	h, _, sealer, prov := oidcServer(t, false)
+	sess := auth.Session{IDToken: "a.b.c", Refresh: "refresh-" + prov.User, Until: time.Now().Add(time.Hour)}
+	c := sessionWith(t, sealer, sess)
+	prov.Down.Store(true)
+	if res := serve(h, http.MethodGet, "/api/session", "", c); res.StatusCode != http.StatusServiceUnavailable || len(res.Cookies()) != 0 {
+		t.Fatalf("outage: %d %v", res.StatusCode, res.Cookies())
+	}
+	// An ID token that is still valid works on.
+	sess.Expiry = time.Now().Add(20 * time.Second)
+	if res := serve(h, http.MethodGet, "/api/session", "", sessionWith(t, sealer, sess)); res.StatusCode != http.StatusOK {
+		t.Fatalf("outage with a valid token: %d", res.StatusCode)
+	}
+	prov.Down.Store(false)
+	if res := serve(h, http.MethodGet, "/api/session", "", c); res.StatusCode != http.StatusOK {
+		t.Fatalf("after the outage: %d", res.StatusCode)
+	}
+	// A refresh token the provider refuses ends the session.
+	sess.Refresh, sess.Expiry = "revoked", time.Time{}
+	res := serve(h, http.MethodGet, "/api/session", "", sessionWith(t, sealer, sess))
+	if set := cookies(res); res.StatusCode != http.StatusUnauthorized || len(set) != 1 || set[c.Name] {
+		t.Fatalf("revoked: %d, set %v", res.StatusCode, set)
 	}
 }

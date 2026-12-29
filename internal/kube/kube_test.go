@@ -13,6 +13,7 @@ import (
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -21,6 +22,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
+	clienttesting "k8s.io/client-go/testing"
 )
 
 // apiServer answers SelfSubjectReviews and SelfSubjectAccessReviews for the
@@ -319,7 +321,7 @@ func TestChangeModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Spec.MinReplicas != 1 || m.Spec.MaxStandby != 3 || m.Spec.MaxReplicas != 2 ||
+	if m.Spec.MinReplicas != 1 || m.Spec.MaxStandby == nil || *m.Spec.MaxStandby != 3 || m.Spec.MaxReplicas != 2 ||
 		!slices.Equal(m.Spec.Placement.NodeNames, []string{"gpu-01", "gpu-02"}) || m.Spec.Placement.Images != "OnDemand" {
 		t.Fatalf("changed model %+v", m.Spec)
 	}
@@ -363,5 +365,57 @@ func TestManagedBy(t *testing.T) {
 	c := fakeClient(n)
 	if _, err := c.SetReservation(context.Background(), "token", "node-a", "GPU-a0", true); !errors.Is(err, ErrManaged) {
 		t.Fatalf("reserving on a GitOps node: %v", err)
+	}
+}
+
+func TestMaxStandbyZeroIsNotTheDefault(t *testing.T) {
+	off, unset := model("ml", "off", nil), model("ml", "unset", nil)
+	_ = unstructured.SetNestedField(off.Object, int64(0), "spec", "maxStandby")
+	list, err := fakeClient(off, unset).ListModels(context.Background(), "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []bool{true, false} {
+		b, _ := json.Marshal(list[i])
+		if strings.Contains(string(b), `"maxStandby":0`) != want {
+			t.Fatalf("%s: %s", list[i].Name, b)
+		}
+	}
+	// Turning standbys off through the dashboard writes the 0.
+	zero := int32(0)
+	m, err := fakeClient(model("ml", "qwen", nil)).ChangeModel(context.Background(), "token", "ml", "qwen", ModelChange{MaxStandby: &zero})
+	if err != nil || m.Spec.MaxStandby == nil || *m.Spec.MaxStandby != 0 {
+		t.Fatalf("maxStandby 0: %+v, %v", m.Spec, err)
+	}
+}
+
+func TestChangeModelComparesTheGeneration(t *testing.T) {
+	obj := model("ml", "qwen", nil)
+	obj.SetGeneration(4)
+	c := fakeClient(obj)
+	ctx := context.Background()
+	list, err := c.ListModels(ctx, "token")
+	if err != nil || list[0].Generation != 4 {
+		t.Fatalf("generation: %+v, %v", list, err)
+	}
+	one, old, current := int32(1), int64(3), int64(4)
+	if _, err := c.ChangeModel(ctx, "token", "ml", "qwen", ModelChange{MinReplicas: &one, Generation: &old}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a change of old settings: %v", err)
+	}
+	if _, err := c.ChangeModel(ctx, "token", "ml", "qwen", ModelChange{Generation: &current}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("only a generation: %v", err)
+	}
+	// An update of the status in between changes the resourceVersion, not
+	// the settings: the change goes through.
+	dyn, _ := c.dynamicFor("token")
+	conflicts := 0
+	dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "models", func(clienttesting.Action) (bool, runtime.Object, error) {
+		if conflicts++; conflicts == 1 {
+			return true, nil, apierrors.NewConflict(Models.GroupResource(), "qwen", errors.New("status updated"))
+		}
+		return false, nil, nil
+	})
+	if m, err := c.ChangeModel(ctx, "token", "ml", "qwen", ModelChange{MinReplicas: &one, Generation: &current}); err != nil || m.Spec.MinReplicas != 1 || conflicts != 2 {
+		t.Fatalf("after a status update: %+v, %v, %d", m.Spec, err, conflicts)
 	}
 }

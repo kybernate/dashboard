@@ -231,24 +231,29 @@ type Model struct {
 	Name      string `json:"name"`
 	// ManagedBy names the GitOps tool that manages the model, or is empty.
 	// The dashboard does not change its spec then; actions stay possible.
-	ManagedBy string      `json:"managedBy,omitempty"`
-	Spec      ModelSpec   `json:"spec"`
-	Status    ModelStatus `json:"status"`
+	ManagedBy string `json:"managedBy,omitempty"`
+	// Generation counts the changes of the spec. A change sends it back, see
+	// ModelChange.
+	Generation int64       `json:"generation,omitempty"`
+	Spec       ModelSpec   `json:"spec"`
+	Status     ModelStatus `json:"status"`
 }
 
 // ModelSpec holds the nodes, the bounds and the pod of a model.
 type ModelSpec struct {
-	NodeName           string         `json:"nodeName,omitempty"`
-	Placement          ModelPlacement `json:"placement,omitempty"`
-	ServedNames        []string       `json:"servedNames,omitempty"`
-	Access             ModelAccess    `json:"access,omitempty"`
-	MinReplicas        int32          `json:"minReplicas,omitempty"`
-	MaxReplicas        int32          `json:"maxReplicas,omitempty"`
-	MinStandby         int32          `json:"minStandby,omitempty"`
-	MaxStandby         int32          `json:"maxStandby,omitempty"`
-	RequestsPerReplica int32          `json:"requestsPerReplica,omitempty"`
-	IdleAfter          string         `json:"idleAfter,omitempty"`
-	Priority           *int32         `json:"priority,omitempty"`
+	NodeName    string         `json:"nodeName,omitempty"`
+	Placement   ModelPlacement `json:"placement,omitempty"`
+	ServedNames []string       `json:"servedNames,omitempty"`
+	Access      ModelAccess    `json:"access,omitempty"`
+	MinReplicas int32          `json:"minReplicas,omitempty"`
+	MaxReplicas int32          `json:"maxReplicas,omitempty"`
+	MinStandby  int32          `json:"minStandby,omitempty"`
+	// MaxStandby is a pointer, because 0 turns standbys off while no value
+	// means the default.
+	MaxStandby         *int32 `json:"maxStandby,omitempty"`
+	RequestsPerReplica int32  `json:"requestsPerReplica,omitempty"`
+	IdleAfter          string `json:"idleAfter,omitempty"`
+	Priority           *int32 `json:"priority,omitempty"`
 	// Template is the pod of the inference server, shown as it is.
 	Template map[string]any `json:"template,omitempty"`
 }
@@ -380,4 +385,9 @@ type ModelChange struct {
 	MinStandby  *int32    `json:"minStandby,omitempty"`
 	MaxStandby  *int32    `json:"maxStandby,omitempty"`
 	NodeNames   *[]string `json:"nodeNames,omitempty"`
+	// Generation, if set, is the generation of the Model the change was made
+	// from. The change is refused when the spec has changed since. It is the
+	// generation and not the resourceVersion, because the gateway updates
+	// the status all the time.
+	Generation *int64 `json:"generation,omitempty"`
 }
